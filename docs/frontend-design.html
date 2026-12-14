@@ -1,0 +1,1826 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bard 前端设计稿 v0.1</title>
+<meta name="description" content="bard 写作工作台的前端设计稿：设计系统与 16 个关键界面。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6f5e'/%3E%3Cpath d='M11 9h5.2a3.6 3.6 0 0 1 0 7.2H11zM11 16.2h6.2a3.4 3.4 0 0 1 0 6.8H11z' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;600&family=Outfit:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  --bg:#f7f5f0;--card:#fff;--line:#e9e3d6;--ink:#14171e;--ink2:#3a4256;--muted:#7c7a72;--accent:#2f6f5e;
+  --ui:'Outfit','Noto Sans SC','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Source Han Sans SC',sans-serif;
+  --serif:'Noto Serif SC','Source Han Serif SC','Songti SC','STSong','SimSun',serif;
+  --display:'DM Serif Display','Noto Serif SC','Songti SC','STSong','SimSun',serif;
+  --mono:'JetBrains Mono','Noto Sans SC','PingFang SC','Hiragino Sans GB','Microsoft YaHei',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+h1,h2,h3,h4,p,ul,ol,dl,dd{margin:0;padding:0}
+ul,ol{list-style:none}
+button{font-family:inherit}
+code{font-family:var(--mono)}
+.wrap{max-width:1480px;margin:0 auto;padding:0 32px}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic.sm{width:14px;height:14px}
+
+/* ───────── 演示页 ───────── */
+.hero{padding-top:52px;padding-bottom:26px}
+.eyebrow{font:500 12.5px/1 var(--mono);letter-spacing:.06em;color:var(--accent);margin-bottom:14px}
+.hero h1{font:400 34px/1.2 var(--display);letter-spacing:-.005em;margin-bottom:12px}
+.hero .lead{max-width:66ch;color:var(--ink2);font-size:16px;margin-bottom:26px}
+.principles{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;border-top:1px solid var(--line);padding-top:20px}
+.principle{display:grid;grid-template-columns:20px 1fr;gap:10px;align-items:start}
+.principle .ic{color:var(--accent);margin-top:3px}
+.principle b{display:block;font-weight:600;margin-bottom:2px}
+.principle span{color:var(--muted);font-size:13.5px;line-height:1.55}
+.subnav{position:sticky;top:0;z-index:50;background:rgba(247,245,240,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.subnav .wrap{display:flex;gap:4px;overflow-x:auto;padding-top:8px;padding-bottom:8px;scrollbar-width:none}
+.subnav .wrap::-webkit-scrollbar{display:none}
+.subnav a{flex:none;padding:6px 12px;border-radius:999px;color:var(--ink2);text-decoration:none;font-size:13.5px;transition:background .15s,color .15s}
+.subnav a:hover{background:rgba(20,23,30,.06)}
+.subnav a.on{background:var(--accent);color:#fff}
+section{padding:48px 0 8px}
+.sec-head{display:grid;grid-template-columns:52px 1fr;align-items:baseline;margin-bottom:6px}
+.sec-num{font:500 13px/1 var(--mono);color:var(--accent);letter-spacing:.04em}
+.sec-head h2{font:400 26px/1.25 var(--display);margin-bottom:6px}
+.sec-head p{color:var(--ink2);max-width:74ch}
+.ab-head{display:flex;align-items:center;gap:12px;margin:22px 0 10px;flex-wrap:wrap}
+.ab-name{font-weight:600}
+.ab-size{font:12px var(--mono);color:var(--muted)}
+.ab-tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.tool{appearance:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px;font:500 13px var(--ui);color:var(--ink2);cursor:pointer;display:inline-flex;gap:6px;align-items:center;transition:border-color .15s,color .15s,background .15s}
+.tool:hover{border-color:var(--accent);color:var(--accent)}
+.tool.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.stage{--s:1;border-radius:16px;border:1px solid var(--line);background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.04),0 12px 32px -16px rgba(20,23,30,.16);overflow:hidden}
+.stage.scroll{overflow-x:auto}
+.ab-wrap{position:relative;overflow:hidden;margin:0 auto;width:calc(var(--w) * var(--s) * 1px);height:calc(var(--h) * var(--s) * 1px)}
+.artboard{position:absolute;left:0;top:0;width:calc(var(--w) * 1px);height:calc(var(--h) * 1px);transform:scale(var(--s));transform-origin:0 0;overflow:hidden;background:#fff}
+.callouts{list-style:none;margin:16px 0 0;display:grid;grid-template-columns:repeat(2,1fr);gap:6px 28px;color:var(--ink2);font-size:14px}
+.callouts b{color:var(--accent);font-weight:600;margin-right:6px}
+.pin{position:absolute;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font:600 12px/22px var(--ui);text-align:center;box-shadow:0 0 0 3px rgba(255,255,255,.92);z-index:40;font-style:normal}
+.swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:14px;margin-top:18px}
+.sw{display:grid;gap:5px}
+.sw i{display:block;height:54px;border-radius:12px;border:1px solid rgba(20,23,30,.08)}
+.sw b{font-weight:600;font-size:13.5px}
+.sw code{font-size:12px;color:var(--muted)}
+.sw span{font-size:12.5px;color:var(--muted);line-height:1.45}
+.spec{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;align-items:start;margin-top:26px}
+.type-table{width:100%;border-collapse:collapse;font-size:14px}
+.type-table th{text-align:left;font-weight:500;color:var(--muted);font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.type-table td{padding:10px;border-bottom:1px dashed var(--line);vertical-align:baseline}
+.type-table td:first-child{white-space:nowrap}
+.prose-sample{background:#fffdf9;border:1px solid var(--line);border-radius:14px;padding:22px 26px;font:17px/1.95 var(--serif);color:#1f2328}
+.prose-sample p{text-indent:2em;margin-bottom:.5em;text-align:justify}
+.prose-sample p:last-child{margin-bottom:0}
+.prose-sample small{display:block;font:12.5px var(--ui);color:var(--muted);text-indent:0;margin-top:14px}
+.sheet{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:26px}
+.cell{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#fff}
+.cell h4{font:600 12.5px var(--ui);letter-spacing:.04em;color:var(--muted);margin-bottom:12px}
+.cell .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.cell .row:last-child{margin-bottom:0}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 22px;margin-top:22px;font-size:13.5px}
+.metrics div{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding-bottom:6px}
+.metrics span{color:var(--muted)}
+.metrics b{font:500 13px var(--mono)}
+footer{margin:56px 0 40px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px;line-height:1.7}
+
+/* ───────── 产品界面：设计令牌 ───────── */
+.app{
+  --p-chrome:#f4f2ec;--p-paper:#fffdf9;--p-ink:#1f2328;--p-ink2:#4b5058;--p-muted:#8b8e94;--p-line:#e6e2d8;--p-line2:#efebe3;
+  --p-accent:#2f6f5e;--p-accent-ink:#23564a;--p-accent-soft:#e6efec;
+  --e-c:#b06367;--e-l:#3d7a8a;--e-f:#7a6a9a;--e-i:#a07a3c;
+  --sev-e:#b3403f;--sev-w:#b07d22;--sev-i:#3d7a8a;
+  --add:#e2f0e8;--del:#f7e4e2;--sel:#dcebe6;
+  --shadow:0 1px 2px rgba(31,35,40,.05),0 10px 26px -12px rgba(31,35,40,.28);
+  height:100%;display:grid;grid-template-rows:48px 1fr 28px;background:var(--p-chrome);color:var(--p-ink);font:13.5px/1.5 var(--ui);
+}
+.app.dark{
+  --p-chrome:#17191c;--p-paper:#1e2024;--p-ink:#e7e4dc;--p-ink2:#b8b5ad;--p-muted:#7f8288;--p-line:#2c2f34;--p-line2:#25282c;
+  --p-accent:#6fb5a0;--p-accent-ink:#9ad0bf;--p-accent-soft:#22302c;
+  --e-c:#d9959a;--e-l:#72b3c2;--e-f:#ab9dc8;--e-i:#d0ad66;--sev-e:#d97a78;--sev-w:#d3a655;--sev-i:#72b3c2;
+  --add:#22352c;--del:#3a2625;--sel:#2a3a35;
+}
+.app *{transition:background-color .15s,border-color .15s,color .15s}
+
+/* 顶栏 */
+.topbar{display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--p-line)}
+.brand{display:flex;align-items:center;gap:7px;font-weight:600;font-size:15px}
+.logo{width:22px;height:22px;color:var(--p-accent);flex:none}
+.proj{display:flex;align-items:center;gap:7px;font-weight:500;cursor:pointer}
+.crumb{display:flex;align-items:center;gap:6px;color:var(--p-muted);font-size:13px;white-space:nowrap}
+.grow{flex:1}
+.seg{display:inline-flex;padding:2px;border:1px solid var(--p-line);border-radius:9px;background:var(--p-paper)}
+.seg span{padding:4px 10px;border-radius:7px;font-size:13px;color:var(--p-ink2);cursor:pointer}
+.seg span:hover{background:var(--p-line2)}
+.seg span.on{background:var(--p-accent-soft);color:var(--p-accent-ink);font-weight:500}
+.gsearch{display:flex;align-items:center;gap:8px;width:280px;height:30px;padding:0 10px;border:1px solid var(--p-line);border-radius:8px;color:var(--p-muted);background:var(--p-paper);font-size:13px;cursor:text}
+.gsearch .kbd{margin-left:auto}
+.ibtn{height:30px;min-width:30px;padding:0 6px;border:0;background:transparent;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--p-ink2);cursor:pointer;font-size:12.5px}
+.ibtn:hover{background:var(--p-line2);color:var(--p-ink)}
+.kbd{font:11.5px var(--mono);color:var(--p-muted);border:1px solid var(--p-line);border-radius:5px;padding:0 4px;background:var(--p-paper)}
+.savestate{display:inline-flex;align-items:center;gap:5px;color:var(--p-muted);font-size:12.5px;cursor:pointer;white-space:nowrap}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--p-accent-soft);color:var(--p-accent-ink);font-size:12px;font-weight:600;display:grid;place-items:center;flex:none}
+
+/* 通用控件 */
+.btn{appearance:none;border:1px solid var(--p-line);background:var(--p-paper);color:var(--p-ink);font:500 13px/1 var(--ui);padding:7px 12px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--p-accent);color:var(--p-accent-ink)}
+.btn.primary{background:var(--p-accent);border-color:var(--p-accent);color:#fff}
+.btn.primary:hover{background:var(--p-accent-ink);color:#fff}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--p-ink2)}
+.btn.ghost:hover{background:var(--p-line2);color:var(--p-ink)}
+.btn.sm{padding:5px 9px;font-size:12.5px;border-radius:7px}
+.btn.danger{color:var(--sev-e)}
+.btn.danger:hover{border-color:var(--sev-e);color:var(--sev-e)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid var(--p-line);color:var(--p-ink2);background:var(--p-paper);white-space:nowrap;cursor:pointer}
+.chip:hover{border-color:var(--p-accent)}
+.chip.on{background:var(--p-accent-soft);border-color:transparent;color:var(--p-accent-ink)}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:1px 7px;border-radius:999px;white-space:nowrap}
+.badge.ok{color:var(--p-accent-ink);background:var(--p-accent-soft)}
+.badge.run{color:var(--sev-w);background:color-mix(in srgb,var(--sev-w) 14%,transparent)}
+.badge.err{color:var(--sev-e);background:color-mix(in srgb,var(--sev-e) 12%,transparent)}
+.badge.ai{color:var(--p-ink2);background:var(--p-line2)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+.dot.c{background:var(--e-c)}.dot.l{background:var(--e-l)}.dot.f{background:var(--e-f)}.dot.i{background:var(--e-i)}
+.inp{width:100%;border:1px solid var(--p-line);background:var(--p-paper);color:var(--p-ink);border-radius:8px;padding:8px 10px;font:13.5px var(--ui)}
+.inp:focus{outline:2px solid var(--p-accent-soft);border-color:var(--p-accent)}
+.inp.bad{border-color:var(--sev-e)}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:12.5px;color:var(--p-ink2);margin-bottom:5px}
+.field small{display:block;color:var(--p-muted);font-size:12px;margin-top:4px}
+.field small.err{color:var(--sev-e)}
+
+/* 主区 */
+.main{display:grid;grid-template-columns:256px 1fr 312px;min-height:0}
+.binder{border-right:1px solid var(--p-line);padding:10px 8px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.binder-head{display:flex;align-items:center;justify-content:space-between;padding:0 8px 8px;font-size:11.5px;letter-spacing:.06em;color:var(--p-muted)}
+.tree .ti{display:flex;align-items:center;gap:7px;height:26px;padding:0 8px;border-radius:7px;color:var(--p-ink2);cursor:pointer;white-space:nowrap;font-size:13px}
+.tree .ti:hover{background:var(--p-line2)}
+.tree .ti.on{background:var(--p-accent-soft);color:var(--p-accent-ink);font-weight:500}
+.tree .ti.sec{font-weight:600;color:var(--p-ink)}
+.tree .ti .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+.tree .ti .n{font:11.5px var(--mono);color:var(--p-muted)}
+.tree .ti .ic{color:var(--p-muted)}
+.tree .ti.on .ic{color:var(--p-accent)}
+.binder-foot{margin-top:auto;display:flex;align-items:center;gap:7px;padding:8px;color:var(--p-muted);font-size:12.5px;border-top:1px solid var(--p-line);cursor:pointer}
+.binder-foot:hover{color:var(--p-ink)}
+.center{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--p-paper)}
+.tabs{display:flex;height:38px;border-bottom:1px solid var(--p-line);background:var(--p-chrome);flex:none}
+.tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;color:var(--p-ink2);border-right:1px solid var(--p-line2);font-size:13px;cursor:pointer;white-space:nowrap}
+.tab:hover{background:var(--p-line2)}
+.tab.on{background:var(--p-paper);color:var(--p-ink);box-shadow:inset 0 2px 0 var(--p-accent)}
+.tab .x{opacity:.4}
+.tab.add{color:var(--p-muted);padding:0 10px}
+
+/* 编辑器 */
+.editor{flex:1;min-height:0;overflow:hidden;padding:34px 200px 0 32px}
+.prose{max-width:624px;margin:0 auto;font:17px/1.95 var(--serif);color:var(--p-ink)}
+.prose .meta{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font:12.5px/1.5 var(--ui);color:var(--p-ink2);padding:10px 12px;border:1px solid var(--p-line);border-radius:10px;background:var(--p-chrome);margin-bottom:28px}
+.prose .meta .ml{color:var(--p-muted);white-space:nowrap}
+.chtitle{font:600 22px/1.4 var(--serif);text-align:center;margin-bottom:26px;letter-spacing:.04em}
+.prose p{margin:0 0 .5em;text-indent:2em;text-align:justify;position:relative}
+.prow{position:relative}
+.mcard{position:absolute;left:100%;top:0;margin-left:20px;width:180px;border:1px solid var(--p-line);border-radius:10px;background:var(--p-chrome);padding:9px 10px;font:12.5px/1.5 var(--ui);color:var(--p-ink2);z-index:5}
+.mcard.on{border-color:var(--p-accent);box-shadow:var(--shadow)}
+.mcard .mh{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-weight:600;color:var(--p-ink)}
+.mcard .ev{display:block;margin:6px 0;padding:4px 6px;border-radius:6px;background:var(--p-paper);border:1px solid var(--p-line);font-size:11.5px;color:var(--p-ink2)}
+.mcard .acts{display:flex;gap:6px;margin-top:7px}
+.ent{text-decoration:none;border-bottom:1.5px solid var(--e-c);padding-bottom:1px;border-radius:2px;cursor:default}
+.ent.c{border-color:var(--e-c)}.ent.l{border-color:var(--e-l)}.ent.f{border-color:var(--e-f)}.ent.i{border-color:var(--e-i)}
+.ent.c:hover{background:color-mix(in srgb,var(--e-c) 14%,transparent)}
+.ent.l:hover{background:color-mix(in srgb,var(--e-l) 14%,transparent)}
+.ent.f:hover{background:color-mix(in srgb,var(--e-f) 14%,transparent)}
+.ent.i:hover{background:color-mix(in srgb,var(--e-i) 14%,transparent)}
+.ghost-text{color:var(--p-muted);display:none}
+.show-ghost .ghost-text{display:inline}
+.ghost-hint{display:inline-block;font:12px/1.6 var(--ui);text-indent:0;border:1px solid var(--p-line);border-radius:6px;padding:0 7px;background:var(--p-chrome);margin-left:8px;white-space:nowrap;vertical-align:1px}
+.fm{text-decoration:underline wavy var(--sev-w);text-decoration-thickness:1.5px;text-underline-offset:5px;background:color-mix(in srgb,var(--sev-w) 10%,transparent);border-radius:3px}
+.fm.e{--sev-w:var(--sev-e)}.fm.i{--sev-w:var(--sev-i)}
+.fn{font:600 10px/14px var(--ui);color:#fff;background:var(--sev-w);border-radius:7px;padding:0 4px;margin-left:2px;vertical-align:super;text-decoration:none;display:inline-block;text-indent:0}
+.sel{background:var(--sel);border-radius:3px}
+.focus .prose p:not(.cur){opacity:.3}
+.seltool{position:absolute;top:-40px;left:30px;display:flex;gap:2px;padding:4px;background:var(--p-ink);color:#fff;border-radius:10px;box-shadow:var(--shadow);font:500 12.5px/1 var(--ui);z-index:6;white-space:nowrap}
+.seltool button{appearance:none;background:transparent;border:0;color:#fff;padding:6px 9px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.seltool button:hover{background:rgba(255,255,255,.16)}
+.seltool button.on{background:rgba(255,255,255,.2)}
+.seltool .sep{width:1px;background:rgba(255,255,255,.2);margin:4px 3px}
+.suggest{margin:6px 0 16px;border:1px solid var(--p-line);border-radius:12px;background:var(--p-chrome);overflow:hidden;display:none}
+.suggest.on{display:block}
+.suggest-head{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--p-line);font:12.5px var(--ui);color:var(--p-ink2)}
+.suggest-head .ic{color:var(--p-accent)}
+.suggest-head .acts{margin-left:auto;display:flex;gap:6px}
+.suggest-body{padding:12px 16px;font:16px/1.85 var(--serif);background:var(--p-paper)}
+.del{background:var(--del);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--sev-e) 55%,transparent);border-radius:3px;padding:0 2px}
+.ins{background:var(--add);border-radius:3px;padding:0 2px}
+.caret{display:inline-block;width:2px;height:1.05em;background:var(--p-accent);vertical-align:-.16em;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* 参照面板 */
+.panel{border-left:1px solid var(--p-line);background:var(--p-chrome);display:flex;flex-direction:column;min-height:0}
+.ptabs{display:flex;gap:2px;padding:8px 10px 0;border-bottom:1px solid var(--p-line);flex:none}
+.ptab{padding:6px 9px 8px;font-size:13px;color:var(--p-muted);border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+.ptab:hover{color:var(--p-ink)}
+.ptab.on{color:var(--p-ink);border-color:var(--p-accent);font-weight:500}
+.pane{display:none;padding:12px 14px;overflow:hidden;flex:1}
+.pane.on{display:block}
+.plabel{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;letter-spacing:.06em;color:var(--p-muted);margin:6px 0 8px}
+.plabel:first-child{margin-top:0}
+.plabel a{color:var(--p-accent);cursor:pointer;letter-spacing:0}
+.erow{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:start;padding:7px 8px;border-radius:8px;cursor:pointer}
+.erow:hover{background:var(--p-line2)}
+.erow .dot{margin-top:6px}
+.erow b{font-weight:500}
+.erow small{display:block;color:var(--p-muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px}
+.erow .cnt{font:11.5px var(--mono);color:var(--p-muted)}
+.fitem{padding:8px;border:1px solid var(--p-line);border-radius:9px;background:var(--p-paper);margin-bottom:8px;font-size:12.5px;line-height:1.5}
+.fitem b{display:block;font-weight:600;margin-bottom:2px}
+.fitem .m{color:var(--p-muted);font-size:12px}
+.issue{display:grid;grid-template-columns:5px 1fr;gap:9px;padding:8px 9px;border-radius:9px;border:1px solid var(--p-line);background:var(--p-paper);margin-bottom:8px;font-size:12.5px;line-height:1.5}
+.issue .sev{border-radius:3px;background:var(--sev-i)}
+.issue.e .sev{background:var(--sev-e)}.issue.w .sev{background:var(--sev-w)}
+.issue b{display:block;font-weight:600;margin-bottom:1px}
+.issue .loc{color:var(--p-accent);cursor:pointer}
+.issue .loc:hover{text-decoration:underline}
+.msg{font-size:13px;line-height:1.65;padding:9px 11px;border-radius:10px;margin-bottom:8px}
+.msg.user{background:var(--p-line2)}
+.msg.ai{background:var(--p-paper);border:1px solid var(--p-line)}
+.msg .ev{display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:12px;color:var(--p-accent);cursor:pointer}
+.msg .ev:hover{text-decoration:underline}
+.ainput{display:flex;align-items:center;gap:8px;border:1px solid var(--p-line);border-radius:10px;padding:8px 10px;background:var(--p-paper);color:var(--p-muted);font-size:13px;margin-top:10px}
+.ainput .ic{margin-left:auto;color:var(--p-accent)}
+.entcard{position:absolute;width:280px;background:var(--p-paper);border:1px solid var(--p-line);border-radius:12px;box-shadow:var(--shadow);padding:12px 14px;z-index:30;display:none;font:13px/1.55 var(--ui)}
+.entcard.on{display:block}
+.entcard .eh{display:flex;align-items:center;gap:7px;margin-bottom:4px}
+.entcard .eh b{font-weight:600;font-size:14px}
+.entcard .ea{color:var(--p-muted);font-size:12px;margin-bottom:6px}
+.entcard .es{color:var(--p-ink2);margin-bottom:8px}
+.entcard dl{display:grid;grid-template-columns:62px 1fr;gap:0;font-size:12.5px}
+.entcard dt{color:var(--p-muted);padding:4px 0;border-top:1px dashed var(--p-line)}
+.entcard dd{padding:4px 0;border-top:1px dashed var(--p-line)}
+.entcard .ef{margin-top:8px;color:var(--p-accent);font-size:12px}
+
+/* 状态栏 */
+.statusbar{display:flex;align-items:center;gap:16px;padding:0 14px;border-top:1px solid var(--p-line);font-size:12px;color:var(--p-muted);white-space:nowrap}
+.statusbar b{font:500 12px var(--mono);color:var(--p-ink2);font-weight:500}
+.statusbar .goal{display:flex;align-items:center;gap:7px}
+.statusbar .goal i{display:block;width:90px;height:4px;border-radius:2px;background:var(--p-line);overflow:hidden}
+.statusbar .goal i b{display:block;height:100%;background:var(--p-accent)}
+
+/* 脚本块 */
+.script{max-width:660px;margin:0 auto;padding:26px 0 40px;font-size:15px;line-height:1.7}
+.blk{display:grid;grid-template-columns:92px 1fr;gap:12px;align-items:start;padding:7px 10px;border-radius:8px}
+.blk:hover{background:var(--p-chrome)}
+.blk .lb{font-size:11.5px;color:var(--p-muted);display:flex;align-items:center;gap:5px;padding-top:3px;white-space:nowrap}
+.blk.scene{background:var(--p-chrome);border:1px solid var(--p-line);margin-bottom:6px}
+.blk.scene .tx{font-weight:600;letter-spacing:.02em}
+.blk.scene .tx span{font-weight:400;color:var(--p-muted);margin-left:8px;font-size:13px}
+.spk{display:flex;align-items:center;gap:7px;font-weight:600;color:var(--e-c)}
+.spk i{width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--e-c) 16%,transparent);display:grid;place-items:center;font:600 11.5px var(--ui);font-style:normal}
+.spk.k{color:var(--e-l)}.spk.k i{background:color-mix(in srgb,var(--e-l) 16%,transparent)}
+.emo{display:inline-block;font-size:12px;color:var(--p-muted);border:1px solid var(--p-line);border-radius:999px;padding:0 7px;margin-left:8px;line-height:1.6;vertical-align:1px}
+.blk.stage-dir .tx{font-size:13px;color:var(--p-ink2);background:var(--p-line2);border-radius:6px;padding:2px 9px;display:inline-block}
+.blk.cmt .tx{color:var(--p-muted);font-size:13.5px}
+.choice{border:1px solid var(--p-line);border-radius:10px;padding:10px;background:var(--p-chrome)}
+.choice .lb{padding:0 2px 6px}
+.opt{display:grid;grid-template-columns:20px 1fr auto auto;gap:9px;align-items:center;padding:7px 9px;border-radius:8px;background:var(--p-paper);border:1px solid var(--p-line2);margin-top:5px;font-size:14px}
+.opt .no{font:500 12px var(--mono);color:var(--p-muted)}
+.opt .cond{font:12px var(--mono);color:var(--p-accent-ink);background:var(--p-accent-soft);border-radius:6px;padding:1px 7px}
+.opt .to{display:inline-flex;align-items:center;gap:4px;color:var(--p-accent);font-size:12.5px;cursor:pointer}
+.opt .to:hover{text-decoration:underline}
+.opt.bad{border-color:var(--sev-e)}
+
+/* 剧情图 */
+.canvas{position:relative;height:100%;background-color:var(--p-paper);background-image:radial-gradient(var(--p-line) 1px,transparent 1px);background-size:18px 18px;overflow:hidden}
+.edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.edges path{fill:none;stroke:var(--p-muted);stroke-width:1.5;opacity:.5;transition:opacity .15s,stroke .15s}
+.edges path.hl{stroke:var(--p-accent);opacity:1;stroke-width:2}
+.edges path.off{opacity:.15}
+.edges text{font:11.5px var(--mono);fill:var(--p-ink2);paint-order:stroke;stroke:var(--p-paper);stroke-width:5px;stroke-linejoin:round}
+.node{position:absolute;width:190px;height:88px;border:1px solid var(--p-line);border-radius:12px;background:var(--p-paper);box-shadow:0 1px 2px rgba(31,35,40,.05),0 8px 18px -12px rgba(31,35,40,.3);padding:10px 12px;cursor:pointer;transition:transform .15s,border-color .15s,box-shadow .15s}
+.node:hover{transform:translateY(-1px);border-color:var(--p-accent)}
+.node.on{border-color:var(--p-accent);box-shadow:0 0 0 3px var(--p-accent-soft)}
+.node .nt{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px;white-space:nowrap}
+.node .nt .ic{color:var(--p-muted)}
+.node .nt .badge,.node .nt .chip{margin-left:auto}
+.node .np{margin-top:6px;color:var(--p-muted);font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node.err{border-color:var(--sev-e)}
+.node.dim{opacity:.5}
+.gtools{position:absolute;left:14px;bottom:14px;display:flex;gap:6px}
+.gstat{position:absolute;right:14px;bottom:14px;display:flex;gap:14px;font-size:12px;color:var(--p-muted);background:var(--p-paper);border:1px solid var(--p-line);border-radius:10px;padding:6px 12px}
+.gstat b{font:500 12px var(--mono);color:var(--p-ink);margin-right:3px}
+
+/* 实体库 */
+.entview{display:grid;grid-template-columns:280px 1fr 360px;height:100%;background:var(--p-paper);min-height:0}
+.elist{border-right:1px solid var(--p-line);padding:12px 10px;background:var(--p-chrome);overflow:hidden}
+.elist .chips{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}
+.edetail{padding:22px 30px;overflow:hidden}
+.edetail .dh{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.edetail .dh h3{font:600 20px var(--ui)}
+.edetail .ds{color:var(--p-ink2);margin:6px 0 16px;max-width:60ch}
+.attrs{display:grid;grid-template-columns:84px 1fr 84px 1fr;font-size:13.5px}
+.attrs dt{color:var(--p-muted);padding:8px 0;border-bottom:1px dashed var(--p-line)}
+.attrs dd{padding:8px 12px 8px 0;border-bottom:1px dashed var(--p-line)}
+.attrs .wide{grid-column:2 / 5}
+.eside{border-left:1px solid var(--p-line);padding:16px;background:var(--p-chrome);overflow:hidden}
+.tl{position:relative;padding-left:20px}
+.tl::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;background:var(--p-line)}
+.tl li{position:relative;padding-bottom:14px;font-size:13px;line-height:1.55}
+.tl li::before{content:"";position:absolute;left:-19px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--p-chrome);border:2px solid var(--p-accent)}
+.tl li.ai::before{border-color:var(--p-muted)}
+.tl .m{color:var(--p-muted);font-size:12px}
+.rel{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--p-line);border-radius:9px;background:var(--p-paper);margin-bottom:7px;font-size:13px}
+.rel span{color:var(--p-muted);font-size:12px;margin-left:auto}
+
+/* 伏笔看板 */
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:18px 20px;height:100%;background:var(--p-paper);min-height:0}
+.bcol{display:flex;flex-direction:column;gap:10px;background:var(--p-chrome);border:1px solid var(--p-line);border-radius:12px;padding:10px;overflow:hidden}
+.bcol-head{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--p-ink2);padding:2px 4px 4px}
+.bcol-head b{font-weight:600;color:var(--p-ink)}
+.bcard{background:var(--p-paper);border:1px solid var(--p-line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55;transition:border-color .15s,transform .2s,box-shadow .2s}
+.bcard:hover{border-color:var(--p-accent);transform:translateY(-1px);box-shadow:0 4px 12px -6px rgba(31,35,40,.2)}
+.bcard b{display:block;font-weight:600;margin-bottom:3px}
+.bcard .q{font:13.5px/1.6 var(--serif);color:var(--p-ink2);margin:6px 0;padding:5px 8px;background:var(--p-chrome);border-radius:6px}
+.bcard .m{color:var(--p-muted);font-size:12px}
+.bcard .acts{display:flex;gap:6px;margin-top:8px}
+.bcard.flash{border-color:var(--p-accent);box-shadow:0 0 0 3px var(--p-accent-soft)}
+
+/* 数值表 */
+.numdoc{max-width:780px;margin:0 auto;padding:26px 0 40px}
+.numdoc h3{font:600 18px var(--ui);margin-bottom:4px}
+.numdoc .sub{color:var(--p-muted);font-size:12.5px;margin-bottom:10px}
+.fbar{display:flex;align-items:center;gap:10px;border:1px solid var(--p-line);border-radius:10px;padding:6px 10px;background:var(--p-paper);margin:8px 0 10px;font:13px var(--mono)}
+.fbar .fx{color:var(--p-accent);font-weight:600}
+.fbar .ref{color:var(--p-muted)}
+.ntable{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px;background:var(--p-paper);border:1px solid var(--p-line);border-radius:10px;overflow:hidden;margin-bottom:8px}
+.ntable th{text-align:left;font-weight:500;color:var(--p-ink2);background:var(--p-chrome);padding:8px 10px;border-bottom:1px solid var(--p-line);white-space:nowrap}
+.ntable td{padding:8px 10px;border-bottom:1px solid var(--p-line2)}
+.ntable tr:last-child td{border-bottom:0}
+.ntable .num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.ntable .rn{width:30px;color:var(--p-muted);font:11.5px var(--mono);text-align:center}
+.ntable .ct{font:10.5px var(--mono);color:var(--p-muted);border:1px solid var(--p-line);border-radius:4px;padding:0 3px;margin-right:6px}
+.ntable td.sel{outline:2px solid var(--p-accent);outline-offset:-2px;background:var(--p-accent-soft)}
+.ntable td.bad{outline:2px solid var(--sev-e);outline-offset:-2px;background:color-mix(in srgb,var(--sev-e) 8%,transparent)}
+.tblmsg{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--sev-e);margin:0 0 22px 2px}
+.tblmsg.w{color:var(--sev-w)}
+.varrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12.5px}
+.varrow:hover{background:var(--p-line2)}
+.varrow code{font-size:11.5px;color:var(--p-muted);margin-left:auto}
+
+/* 美术提示词 */
+.assets{display:grid;grid-template-columns:260px 1fr;height:100%;background:var(--p-paper);min-height:0}
+.alist{border-right:1px solid var(--p-line);padding:14px 12px;background:var(--p-chrome);overflow:hidden}
+.aitem{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;font-size:13.5px;cursor:pointer}
+.aitem:hover{background:var(--p-line2)}
+.acheck{width:14px;height:14px;border:1.5px solid var(--p-line);border-radius:4px;flex:none;display:grid;place-items:center;color:#fff}
+.aitem.on .acheck{background:var(--p-accent);border-color:var(--p-accent)}
+.amain{padding:16px 20px;overflow:hidden}
+.stylebar{display:flex;align-items:center;gap:12px;border:1px solid var(--p-line);border-radius:12px;padding:10px 14px;background:var(--p-chrome);margin-bottom:14px;font-size:13px}
+.stylebar .sv{color:var(--p-ink2);flex:1}
+.pgrid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.promptcard{border:1px solid var(--p-line);border-radius:12px;padding:12px 14px;background:var(--p-paper);transition:border-color .15s}
+.promptcard:hover{border-color:var(--p-accent)}
+.promptcard .ph{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.promptcard .ph b{font-weight:600;font-size:13.5px}
+.promptcard .ph .badge{margin-left:auto}
+.ptext{font-size:12.5px;line-height:1.6;color:var(--p-ink2);margin-bottom:6px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ptext.en{font-family:var(--mono);font-size:11.5px;color:var(--p-muted)}
+.pfoot{display:flex;align-items:center;gap:6px;margin-top:8px}
+.pfoot .chip{cursor:default}
+.pfoot .sp{flex:1}
+
+/* 登录注册 */
+.auth-wrap{display:flex;gap:20px;justify-content:center;align-items:center;height:100%;background:var(--p-chrome)}
+.auth{width:380px;height:500px;background:var(--p-paper);border:1px solid var(--p-line);border-radius:16px;padding:34px 32px;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(31,35,40,.04),0 12px 28px -18px rgba(31,35,40,.3)}
+.auth .logo{width:36px;height:36px}
+.auth h3{font:600 20px var(--ui);margin:18px 0 4px}
+.auth .sub{color:var(--p-muted);font-size:13px;margin-bottom:22px}
+.auth .btn.primary{width:100%;justify-content:center;padding:10px}
+.auth .alt{margin-top:14px;text-align:center;font-size:13px;color:var(--p-muted)}
+.auth .alt a{color:var(--p-accent);cursor:pointer}
+.auth .alt a:hover{text-decoration:underline}
+.hint{display:flex;gap:8px;padding:10px 12px;border-radius:10px;background:var(--p-accent-soft);color:var(--p-accent-ink);font-size:12.5px;line-height:1.55;margin-top:auto}
+.auth .ok{width:44px;height:44px;border-radius:50%;background:var(--p-accent-soft);color:var(--p-accent-ink);display:grid;place-items:center;margin:8px 0 4px}
+.auth .ok .ic{width:22px;height:22px}
+
+/* 项目列表 */
+.plist{padding:28px 40px;background:var(--p-paper);height:100%;overflow:hidden}
+.plist-head{display:flex;align-items:center;gap:16px;margin-bottom:20px}
+.plist-head h3{font:600 20px var(--ui)}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pcard{border:1px solid var(--p-line);border-radius:14px;padding:18px 20px;background:var(--p-paper);cursor:pointer;transition:transform .2s,box-shadow .2s,border-color .2s}
+.pcard:hover{transform:translateY(-2px);box-shadow:0 4px 16px -4px rgba(31,35,40,.12);border-color:var(--p-accent)}
+.pcard h4{font:600 17px var(--ui);display:flex;align-items:center;gap:10px}
+.pcard .stats{display:flex;gap:22px;margin:14px 0 12px;color:var(--p-ink2);font-size:13px}
+.pcard .stats b{font:500 15px var(--mono);color:var(--p-ink);margin-right:5px}
+.bar{height:6px;border-radius:3px;background:var(--p-line2);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--p-accent);border-radius:3px}
+.pcard .foot{display:flex;justify-content:space-between;margin-top:10px;color:var(--p-muted);font-size:12.5px}
+
+/* 命令面板与搜索 */
+.pal-area{position:absolute;left:0;top:0;width:740px;height:100%;overflow:hidden}
+.veil{position:absolute;inset:0;background:rgba(31,35,40,.3)}
+.ghostlines{position:absolute;inset:0;padding:70px 100px}
+.ghostlines i{display:block;height:12px;border-radius:6px;background:var(--p-line2);margin-bottom:16px}
+.pal{position:relative;width:540px;margin:36px auto 0;background:var(--p-paper);border:1px solid var(--p-line);border-radius:14px;box-shadow:0 2px 6px rgba(31,35,40,.06),0 24px 48px -18px rgba(31,35,40,.4);overflow:hidden}
+.pal-in{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--p-line);font-size:15px}
+.pal-in .ph{color:var(--p-muted)}
+.pal-group{padding:8px 12px 2px;font-size:11.5px;letter-spacing:.06em;color:var(--p-muted)}
+.pal-item{display:flex;align-items:center;gap:10px;padding:7px 10px;margin:0 6px;border-radius:8px;font-size:13.5px;cursor:pointer}
+.pal-item:hover,.pal-item.on{background:var(--p-accent-soft)}
+.pal-item .ic{color:var(--p-muted)}
+.pal-item .r{margin-left:auto;color:var(--p-muted);font-size:12px}
+.pal-foot{display:flex;gap:16px;padding:8px 14px;border-top:1px solid var(--p-line);font-size:12px;color:var(--p-muted);background:var(--p-chrome);margin-top:6px}
+.sr{position:absolute;right:0;top:0;width:700px;height:100%;padding:18px 24px;background:var(--p-paper);border-left:1px solid var(--p-line);overflow:hidden}
+.sr-head{display:flex;align-items:center;gap:10px;border:1px solid var(--p-line);border-radius:10px;padding:9px 12px;background:var(--p-paper);font-size:15px}
+.sr-head .n{margin-left:auto;font-size:12.5px;color:var(--p-muted)}
+.sr .chips{display:flex;gap:6px;margin:12px 0 6px}
+.sr-item{padding:11px 4px;border-bottom:1px solid var(--p-line2);cursor:pointer;border-radius:6px}
+.sr-item:hover{background:var(--p-chrome)}
+.sr-item .st{display:flex;align-items:center;gap:8px}
+.sr-item b{font-weight:600}
+.sr-item .path{color:var(--p-muted);font-size:12px}
+.sr-item p{font:14.5px/1.7 var(--serif);color:var(--p-ink2);margin-top:3px}
+.sr-item mark{background:color-mix(in srgb,var(--sev-w) 22%,transparent);color:inherit;border-radius:2px;padding:0 1px}
+
+/* 管理后台 */
+.admin{display:grid;grid-template-columns:200px 1fr;height:100%;min-height:0}
+.anav{border-right:1px solid var(--p-line);padding:14px 10px;background:var(--p-chrome)}
+.anav a{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;color:var(--p-ink2);font-size:13.5px;cursor:pointer}
+.anav a:hover{background:var(--p-line2)}
+.anav a.on{background:var(--p-accent-soft);color:var(--p-accent-ink);font-weight:500}
+.anav a .badge{margin-left:auto}
+.acontent{padding:22px 28px;background:var(--p-paper);overflow:hidden}
+.acontent h3{font:600 17px var(--ui);margin-bottom:4px}
+.acontent .sub{color:var(--p-muted);font-size:12.5px;margin-bottom:12px}
+.atable{width:100%;border-collapse:collapse;font-size:13.5px;margin-bottom:24px}
+.atable th{text-align:left;font-weight:500;color:var(--p-muted);font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--p-line)}
+.atable td{padding:9px 10px;border-bottom:1px solid var(--p-line2)}
+.atable td.mono{font-family:var(--mono);font-size:12.5px;color:var(--p-ink2)}
+.atable .acts{display:flex;gap:6px}
+.bindrow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:10px}
+.bind{border:1px solid var(--p-line);border-radius:10px;padding:9px 11px;font-size:12.5px}
+.bind span{display:block;color:var(--p-muted);margin-bottom:3px}
+.bind b{font-weight:600}
+
+@media (max-width:1100px){
+  .principles{grid-template-columns:repeat(2,1fr)}
+  .swatches{grid-template-columns:repeat(3,1fr)}
+  .sheet{grid-template-columns:repeat(2,1fr)}
+  .spec{grid-template-columns:1fr}
+  .metrics{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:767px){
+  .wrap{padding:0 20px}
+  .hero{padding-top:36px;padding-bottom:20px}
+  .hero h1{font-size:28px}
+  .principles{grid-template-columns:1fr}
+  .swatches{grid-template-columns:repeat(2,1fr)}
+  .sheet{grid-template-columns:1fr}
+  .callouts{grid-template-columns:1fr}
+  .sec-head{grid-template-columns:1fr}
+  .sec-num{margin-bottom:4px}
+  .metrics{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+
+<!-- 图标：lucide 线性图标，内联 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/><path d="M5 3v4"/><path d="M3 5h4"/><path d="M19 17v4"/><path d="M17 19h4"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 24 24"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></symbol>
+  <symbol id="i-quote" viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M16 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="currentColor" stroke="none"/><path d="M11 9h5.2a3.6 3.6 0 0 1 0 7.2H11zM11 16.2h6.2a3.4 3.4 0 0 1 0 6.8H11z" stroke="#fff" stroke-width="2.2"/></symbol>
+</svg>
+
+<header class="hero wrap">
+  <div class="eyebrow">bard · 前端设计稿 · v0.1 · 2026-12-14 · 16 个界面</div>
+  <h1>写作底座优先的界面方案</h1>
+  <p class="lead">纸感的正文、安静的结构、随手可查的参照、不打断输入的 AI。画板按设计尺寸绘制，窄屏等比缩放；带开关的画板可以直接点。</p>
+  <div class="principles">
+    <div class="principle"><svg class="ic"><use href="#i-quote"/></svg><div><b>输入零阻力</b><span>打开即写。排版交给样式和工具，输入法不被程序打断。</span></div></div>
+    <div class="principle"><svg class="ic"><use href="#i-branch"/></svg><div><b>结构可见</b><span>装订器、标签页、卡片、剧情图，结构一直在眼前。</span></div></div>
+    <div class="principle"><svg class="ic"><use href="#i-users"/></svg><div><b>参照随手</b><span>正文里的实体自动高亮，悬浮看卡，本章出场自动列出。</span></div></div>
+    <div class="principle"><svg class="ic"><use href="#i-spark"/></svg><div><b>AI 不打断</b><span>AI 只给建议：行内预览，接受或拒绝都在原地完成。</span></div></div>
+  </div>
+</header>
+
+<nav class="subnav">
+  <div class="wrap">
+    <a href="#system">设计系统</a>
+    <a href="#auth">登录注册</a>
+    <a href="#projects">项目列表</a>
+    <a href="#novel">小说工作台</a>
+    <a href="#navi">导航检索</a>
+    <a href="#game">脚本工作台</a>
+    <a href="#graph">剧情图</a>
+    <a href="#review">审稿</a>
+    <a href="#assist">AI 辅助</a>
+    <a href="#entities">实体库</a>
+    <a href="#foreshadow">伏笔看板</a>
+    <a href="#numeric">数值设定</a>
+    <a href="#assets">美术提示词</a>
+    <a href="#admin">管理后台</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<!-- ───────────── 设计系统 ───────────── -->
+<section id="system">
+  <div class="sec-head"><span class="sec-num">01</span><div><h2>设计系统</h2><p>界面安静，正文像纸。颜色只做三件事：区分界面与纸面、标出实体、标出需要注意的地方。AI 不占用专属颜色，用图标和虚线表示。</p></div></div>
+
+  <div class="swatches">
+    <div class="sw"><i style="background:#fffdf9"></i><b>纸面</b><code>#fffdf9</code><span>正文与脚本的底色</span></div>
+    <div class="sw"><i style="background:#f4f2ec"></i><b>界面底</b><code>#f4f2ec</code><span>顶栏、装订器、面板</span></div>
+    <div class="sw"><i style="background:#1f2328"></i><b>墨</b><code>#1f2328</code><span>正文与主要文字</span></div>
+    <div class="sw"><i style="background:#4b5058"></i><b>次级</b><code>#4b5058</code><span>面板正文、标签</span></div>
+    <div class="sw"><i style="background:#8b8e94"></i><b>弱</b><code>#8b8e94</code><span>计数、路径、占位</span></div>
+    <div class="sw"><i style="background:#e6e2d8"></i><b>线</b><code>#e6e2d8</code><span>分隔与边框</span></div>
+    <div class="sw"><i style="background:#2f6f5e"></i><b>主色</b><code>#2f6f5e</code><span>当前项、主按钮、AI 入口</span></div>
+    <div class="sw"><i style="background:#e6efec"></i><b>主色浅</b><code>#e6efec</code><span>选中态、条件、确认</span></div>
+    <div class="sw"><i style="background:#b06367"></i><b>角色</b><code>#b06367</code><span>实体下划线</span></div>
+    <div class="sw"><i style="background:#3d7a8a"></i><b>地点</b><code>#3d7a8a</code><span>实体下划线、提示级</span></div>
+    <div class="sw"><i style="background:#7a6a9a"></i><b>势力</b><code>#7a6a9a</code><span>实体下划线</span></div>
+    <div class="sw"><i style="background:#a07a3c"></i><b>物品</b><code>#a07a3c</code><span>实体下划线</span></div>
+    <div class="sw"><i style="background:#b3403f"></i><b>严重</b><code>#b3403f</code><span>审稿严重级、错误</span></div>
+    <div class="sw"><i style="background:#b07d22"></i><b>警告</b><code>#b07d22</code><span>审稿警告级、搜索命中</span></div>
+    <div class="sw"><i style="background:#e2f0e8"></i><b>插入</b><code>#e2f0e8</code><span>AI 建议的新增文字</span></div>
+    <div class="sw"><i style="background:#f7e4e2"></i><b>删除</b><code>#f7e4e2</code><span>AI 建议删去的文字</span></div>
+    <div class="sw"><i style="background:#dcebe6"></i><b>选区</b><code>#dcebe6</code><span>当前选中的文字</span></div>
+  </div>
+
+  <div class="spec">
+    <table class="type-table">
+      <thead><tr><th>用途</th><th>字体</th><th>字号 / 行高</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>界面文字</td><td>无衬线</td><td>13.5px / 1.5</td><td>顶栏、装订器、面板</td></tr>
+        <tr><td>面板标题</td><td>无衬线 600</td><td>13px / 1.4</td><td>分组标签、按钮、标签页</td></tr>
+        <tr><td>小说正文</td><td>衬线</td><td>17px / 1.95</td><td>36–38 字一行，段距 0.5em，首行缩进 2em</td></tr>
+        <tr><td>脚本块</td><td>无衬线</td><td>15px / 1.7</td><td>不缩进，块间距 2px</td></tr>
+        <tr><td>数字与公式</td><td>等宽</td><td>11.5–13px</td><td>字数、版本号、公式、条件</td></tr>
+        <tr><td>章节标题</td><td>衬线 600</td><td>22px / 1.4</td><td>居中，字距略宽</td></tr>
+      </tbody>
+    </table>
+    <div class="prose-sample">
+      <p>潮水在午夜前后退了半尺。林晚站在白鹭酒馆二楼的窗边，看着码头上的渔火一盏盏灭下去。铜钥匙被她攥在掌心里，棱角硌得生疼。</p>
+      <p>三天前，顾怀舟把这枚钥匙塞进她手心，只说了一句“去旧船坞，找沈砚”。然后他就消失了，像从来没有存在过。</p>
+      <small>正文样张：624px 行宽，约 37 字一行。</small>
+    </div>
+  </div>
+
+  <div class="sheet">
+    <div class="cell">
+      <h4>按钮与输入</h4>
+      <div class="row"><span class="app" style="display:contents"><button class="btn primary">保存</button><button class="btn">打快照</button><button class="btn ghost">取消</button><button class="btn sm danger">删除</button></span></div>
+      <div class="row" style="display:block"><input class="inp" value="第 12 章 潮信" readonly style="max-width:220px"></div>
+      <div class="row" style="display:block"><input class="inp bad" value="柯尔信任 ≥" readonly style="max-width:220px"><small style="display:block;color:#b3403f;font-size:12px;margin-top:4px">条件引用了未定义的变量</small></div>
+    </div>
+    <div class="cell">
+      <h4>标签与状态</h4>
+      <div class="row"><span class="chip on">全部</span><span class="chip">小说</span><span class="chip">游戏脚本</span></div>
+      <div class="row"><span class="badge ok">已分析</span><span class="badge run">分析中</span><span class="badge err">分析失败</span><span class="badge ai">AI 检出</span></div>
+      <div class="row"><span class="savestate" style="color:#8b8e94"><svg class="ic sm"><use href="#i-check"/></svg>已保存 14:32</span><span class="savestate" style="color:#b07d22"><svg class="ic sm"><use href="#i-refresh"/></svg>保存中</span></div>
+    </div>
+    <div class="cell">
+      <h4>实体与批注</h4>
+      <div class="row" style="font:17px/1.6 var(--serif)"><span class="ent c">林晚</span><span class="ent l">白鹭酒馆</span><span class="ent f">潮生会</span><span class="ent i">铜钥匙</span></div>
+      <div class="row" style="font:17px/1.6 var(--serif)"><span class="fm e">死路<span class="fn">1</span></span><span class="fm">矛盾<span class="fn">2</span></span><span class="fm i">伏笔<span class="fn">3</span></span></div>
+      <div class="row" style="font:17px/1.6 var(--serif)"><span class="sel">当前选中的文字</span></div>
+    </div>
+    <div class="cell">
+      <h4>AI 状态</h4>
+      <div class="row" style="font:16px/1.7 var(--serif);color:#8b8e94">他把钥匙拍在桌上。<span class="ghost-hint" style="display:inline-block;vertical-align:0"><span class="kbd">Tab</span> 接受 · <span class="kbd">Esc</span> 拒绝</span></div>
+      <div class="row" style="font:16px/1.7 var(--serif)"><span class="del">沈砚说，</span><span class="ins">沈砚的声音很轻，</span><span class="caret"></span></div>
+      <div class="row"><span class="chip on"><svg class="ic sm"><use href="#i-spark"/></svg>AI 建议</span><span class="chip">润色</span><span class="chip">扩写</span><span class="chip">改口吻</span></div>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div><span>顶栏</span><b>48</b></div><div><span>标签栏</span><b>38</b></div><div><span>状态栏</span><b>28</b></div><div><span>圆角</span><b>8 / 10 / 12 / 16</b></div>
+    <div><span>装订器</span><b>256</b></div><div><span>参照面板</span><b>312</b></div><div><span>批注栏</span><b>180</b></div><div><span>正文行宽</span><b>624 ≈ 37 字</b></div>
+  </div>
+</section>
+
+<!-- ───────────── 登录注册 ───────────── -->
+<section id="auth">
+  <div class="sec-head"><span class="sec-num">02</span><div><h2>登录与注册</h2><p>三个状态：登录、注册、等待审核。首次启动的管理员密码只打印在容器日志里，登录页给一句提示，不提供找回入口。</p></div></div>
+  <div class="ab-head"><span class="ab-name">登录 / 注册 / 等待审核</span><span class="ab-size">1280 × 540</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1280;--h:540"><div class="artboard">
+    <div class="app" style="grid-template-rows:1fr">
+      <div class="auth-wrap">
+        <div class="auth">
+          <svg class="logo"><use href="#i-logo"/></svg>
+          <h3>登录 bard</h3>
+          <div class="sub">继续写你的故事</div>
+          <div class="field"><label>用户名</label><input class="inp" value="linwan" readonly></div>
+          <div class="field"><label>密码</label><input class="inp" type="password" value="············" readonly></div>
+          <button class="btn primary">登录</button>
+          <div class="alt">还没有账号？<a>注册</a></div>
+          <div class="hint"><svg class="ic sm" style="margin-top:2px"><use href="#i-key"/></svg><span>首次启动？管理员账号和随机密码打印在容器日志里：<code>docker logs bard</code></span></div>
+        </div>
+        <div class="auth">
+          <svg class="logo"><use href="#i-logo"/></svg>
+          <h3>注册</h3>
+          <div class="sub">注册后需要管理员审核通过才能登录</div>
+          <div class="field"><label>用户名</label><input class="inp" value="shenyan" readonly><small>3–32 位，字母、数字、下划线、连字符</small></div>
+          <div class="field"><label>显示名</label><input class="inp" value="沈砚" readonly></div>
+          <div class="field"><label>密码</label><input class="inp" type="password" value="············" readonly><small>至少 10 位</small></div>
+          <button class="btn primary">提交注册</button>
+          <div class="alt">已有账号？<a>登录</a></div>
+        </div>
+        <div class="auth">
+          <svg class="logo"><use href="#i-logo"/></svg>
+          <div class="ok"><svg class="ic"><use href="#i-check"/></svg></div>
+          <h3>注册已提交</h3>
+          <div class="sub">账号 shenyan 正在等待管理员审核</div>
+          <div class="hint" style="margin-top:0"><svg class="ic sm" style="margin-top:2px"><use href="#i-clock"/></svg><span>审核通过后即可登录。管理员可以禁用或重置任何账号的密码。</span></div>
+          <button class="btn" style="margin-top:18px;justify-content:center">返回登录</button>
+        </div>
+      </div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 项目列表 ───────────── -->
+<section id="projects">
+  <div class="sec-head"><span class="sec-num">03</span><div><h2>项目列表</h2><p>每个项目只显示作者写的时候关心的东西：今天写了多少、上次写到哪、有没有待处理的问题。小说和游戏脚本用同一套卡片，标签区分。</p></div></div>
+  <div class="ab-head"><span class="ab-name">项目列表</span><span class="ab-size">1280 × 500</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1280;--h:500"><div class="artboard">
+    <div class="app" style="grid-template-rows:48px 1fr">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="grow"></span>
+        <span class="ibtn"><svg class="ic"><use href="#i-sliders"/></svg></span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="plist">
+        <div class="plist-head">
+          <h3>我的项目</h3>
+          <span class="chip on">全部</span><span class="chip">小说</span><span class="chip">游戏脚本</span>
+          <span class="grow"></span>
+          <button class="btn primary"><svg class="ic sm"><use href="#i-plus"/></svg>新建项目</button>
+        </div>
+        <div class="pgrid">
+          <article class="pcard">
+            <h4>雾港来信<span class="chip">小说</span></h4>
+            <div class="stats"><span><b>12</b>章</span><span><b>3.8</b>万字</span><span><b>2</b>条审稿待处理</span></div>
+            <div class="bar"><i style="width:60%"></i></div>
+            <div class="foot"><span>今日 1,203 / 2,000 字</span><span>上次编辑 14:32</span></div>
+          </article>
+          <article class="pcard">
+            <h4>星烬纪行<span class="chip">游戏脚本</span></h4>
+            <div class="stats"><span><b>7</b>个场景</span><span><b>2</b>个结局</span><span><b>4</b>个校验问题</span></div>
+            <div class="bar"><i style="width:0%"></i></div>
+            <div class="foot"><span>今日未写作</span><span>上次编辑 昨天</span></div>
+          </article>
+          <article class="pcard">
+            <h4>北境手札<span class="chip">小说</span></h4>
+            <div class="stats"><span><b>3</b>章</span><span><b>0.9</b>万字</span><span><b>0</b>条审稿待处理</span></div>
+            <div class="bar"><i style="width:0%"></i></div>
+            <div class="foot"><span>今日 0 / 1,500 字</span><span>上次编辑 3 天前</span></div>
+          </article>
+          <article class="pcard">
+            <h4>灰塔纪事<span class="chip">游戏脚本</span></h4>
+            <div class="stats"><span><b>21</b>个场景</span><span><b>5</b>个结局</span><span><b>0</b>个校验问题</span></div>
+            <div class="bar"><i style="width:100%"></i></div>
+            <div class="foot"><span>今日 820 / 800 字</span><span>上次编辑 上周</span></div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 小说工作台 ───────────── -->
+<section id="novel">
+  <div class="sec-head"><span class="sec-num">04</span><div><h2>小说工作台</h2><p>主要写作界面。左边是结构，中间是纸，右边是参照。不用 AI 时，它是一个顺手的编辑器；开了 AI，续写、审稿、参照都贴在文字旁边。</p></div></div>
+  <div class="ab-head">
+    <span class="ab-name">工作台 · 第 12 章</span><span class="ab-size">1440 × 860 · 可交互</span>
+    <div class="ab-tools">
+      <button class="tool" data-ab="ab-novel" data-act="ghost"><svg class="ic sm"><use href="#i-spark"/></svg>幽灵续写</button>
+      <button class="tool" data-ab="ab-novel" data-act="focus"><svg class="ic sm"><use href="#i-focus"/></svg>专注模式</button>
+      <button class="tool" data-ab="ab-novel" data-act="theme"><svg class="ic sm"><use href="#i-moon"/></svg>夜间主题</button>
+    </div>
+  </div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:860"><div class="artboard" id="ab-novel">
+    <div class="app show-ghost">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">雾港来信<span class="chip">小说</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span class="on">写作</span><span>实体</span><span>伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="crumb">卷一 雾起<svg class="ic sm"><use href="#i-chev-r"/></svg>第 12 章 潮信</span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索全书、设定、实体<span class="kbd">⌘⇧F</span></span>
+        <button class="ibtn" title="专注模式"><svg class="ic"><use href="#i-focus"/></svg></button>
+        <button class="ibtn" title="主题"><svg class="ic"><use href="#i-moon"/></svg></button>
+        <span class="ibtn"><svg class="ic"><use href="#i-sliders"/></svg><span class="kbd">⌘K</span></span>
+        <span class="savestate" data-save><svg class="ic sm"><use href="#i-check"/></svg><span>已保存 14:32</span></span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="main">
+        <aside class="binder" id="n-binder">
+          <div class="binder-head"><span>装订器</span><span class="ibtn" style="height:22px;min-width:22px"><svg class="ic sm"><use href="#i-plus"/></svg></span></div>
+          <ul class="tree">
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-folder"/></svg><span class="t">卷一 雾起</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 1 章 灯塔</span><span class="n">3,102</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 2 章 潮声</span><span class="n">2,874</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 3 章 铜钥匙</span><span class="n">3,440</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 4 章 码头夜雨</span><span class="n">2,996</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 5 章 沈砚</span><span class="n">3,318</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 6 章 潮生会</span><span class="n">2,751</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 7 章 旧船坞</span><span class="n">3,090</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 8 章 失踪的邮差</span><span class="n">2,633</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 9 章 烧掉的笔记</span><span class="n">3,207</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 10 章 白鹭酒馆</span><span class="n">2,918</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 11 章 暗礁</span><span class="n">3,156</span></li>
+            <li class="ti on" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 12 章 潮信</span><span class="n">3,214</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 13 章 暗流</span><span class="badge run">分析中</span></li>
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-r"/></svg><svg class="ic sm"><use href="#i-folder"/></svg><span class="t">卷二 潮落</span></li>
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-book"/></svg><span class="t">设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">大纲 · 全书</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-users"/></svg><span class="t">人物设定</span><span class="n">3</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot c"></span><span class="t">林晚</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot c"></span><span class="t">沈砚</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot c"></span><span class="t">顾怀舟</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-pin"/></svg><span class="t">世界观</span><span class="n">3</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot l"></span><span class="t">雾港</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot f"></span><span class="t">潮生会</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot l"></span><span class="t">旧船坞</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-note"/></svg><span class="t">备忘</span></li>
+          </ul>
+          <div class="binder-foot"><svg class="ic sm"><use href="#i-trash"/></svg>回收站</div>
+        </aside>
+        <section class="center">
+          <div class="tabs">
+            <span class="tab on">第 12 章 潮信<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab">人物设定 · 林晚<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab add"><svg class="ic sm"><use href="#i-plus"/></svg></span>
+          </div>
+          <div class="editor">
+            <div class="prose">
+              <div class="meta"><span class="ml">梗概</span><span>林晚带着铜钥匙去旧船坞找沈砚，得知顾怀舟欠潮生会一条命。</span><span class="ml">POV · 地点 · 字数</span><span>林晚 · 白鹭酒馆 · 3,214 / 3,000</span></div>
+              <h1 class="chtitle">第十二章　潮信</h1>
+              <p>潮水在午夜前后退了半尺。<span class="ent c" data-ent="linwan">林晚</span>站在<span class="ent l" data-ent="bailu">白鹭酒馆</span>二楼的窗边，看着<span class="ent l" data-ent="matou">码头</span>上的渔火一盏盏灭下去。<span class="ent i" data-ent="key" id="n-ent">铜钥匙</span>被她攥在掌心里，棱角硌得生疼。</p>
+              <p>三天前，<span class="ent c" data-ent="gu">顾怀舟</span>把这枚钥匙塞进她手心，只说了一句“去<span class="ent l" data-ent="dock">旧船坞</span>，找<span class="ent c" data-ent="shenyan">沈砚</span>”。然后他就消失了，像从来没有存在过。</p>
+              <p>楼梯上传来脚步声。林晚没有回头。</p>
+              <p>“你来得比我想的早。”沈砚靠在门框上，<span class="fm">左臂的旧伤<span class="fn">1</span></span>让他抬手的动作慢了半拍。</p>
+              <p>“顾怀舟在哪？”</p>
+              <p>“他欠<span class="ent f" data-ent="tide">潮生会</span>一条命。”沈砚说，“也欠我一条。”</p>
+              <p class="cur">窗外，<span class="ent l" data-ent="lighthouse">灯塔</span>的灯忽然暗了一下，又亮起来。<span class="ghost-text" id="n-ghost">林晚把钥匙拍在桌上。“那就把两条命都还上。”<span class="ghost-hint"><span class="kbd">Tab</span> 接受 · <span class="kbd">Esc</span> 拒绝</span></span></p>
+            </div>
+          </div>
+        </section>
+        <aside class="panel" id="n-panel">
+          <div class="ptabs">
+            <span class="ptab on" data-tab="cast">出场</span><span class="ptab" data-tab="set">设定</span><span class="ptab" data-tab="fore">伏笔</span><span class="ptab" data-tab="review">审稿</span><span class="ptab" data-tab="ai">AI</span>
+          </div>
+          <div class="pane on" data-pane="cast">
+            <div class="plabel"><span>本章出场 · 9</span><a>全部实体</a></div>
+            <div class="erow"><span class="dot c"></span><div><b>林晚</b><small>前记者。为查妹妹的案子回到雾港</small></div><span class="cnt">12</span></div>
+            <div class="erow"><span class="dot c"></span><div><b>沈砚</b><small>旧船坞的船医，左臂有旧伤</small></div><span class="cnt">4</span></div>
+            <div class="erow"><span class="dot c"></span><div><b>顾怀舟</b><small>失踪的邮差，林晚的旧友</small></div><span class="cnt">3</span></div>
+            <div class="erow"><span class="dot l"></span><div><b>白鹭酒馆</b><small>码头边的二层木楼</small></div><span class="cnt">2</span></div>
+            <div class="erow"><span class="dot i"></span><div><b>铜钥匙</b><small>刻着潮生会的徽记</small></div><span class="cnt">2</span></div>
+            <div class="erow"><span class="dot l"></span><div><b>旧船坞</b><small>沈砚的诊所所在</small></div><span class="cnt">1</span></div>
+            <div class="erow"><span class="dot l"></span><div><b>码头</b><small>雾港的主码头</small></div><span class="cnt">1</span></div>
+            <div class="erow"><span class="dot l"></span><div><b>灯塔</b><small>东岬的灯塔，灯从不熄灭</small></div><span class="cnt">1</span></div>
+            <div class="erow"><span class="dot f"></span><div><b>潮生会</b><small>控制码头与航运的帮会</small></div><span class="cnt">1</span></div>
+            <div class="plabel" style="margin-top:14px"><span>相关伏笔 · 2</span><a>看板</a></div>
+            <div class="fitem"><b>铜钥匙的来历</b><span class="m">第 3 章埋设 · 预期第 15 章前回收</span></div>
+            <div class="fitem"><b>灯塔的灯从不熄灭</b><span class="m">第 1 章埋设 · 疑似在本文被推翻</span></div>
+          </div>
+          <div class="pane" data-pane="set">
+            <div class="plabel"><span>本章涉及的设定 · 3</span></div>
+            <div class="fitem"><b>潮生会的活动范围</b><span class="m">世界观 · 潮生会</span><br>旧船坞以东。白鹭酒馆在其范围外。</div>
+            <div class="fitem"><b>雾港的潮汐</b><span class="m">世界观 · 雾港</span><br>每月朔望前后退潮半尺，持续约一个时辰。</div>
+            <div class="fitem"><b>沈砚的旧伤</b><span class="m">人物设定 · 沈砚</span><br>左臂被缆绳擦伤，抬手比常人慢半拍。</div>
+            <div class="plabel" style="margin-top:14px"><span>没有冲突</span></div>
+            <div class="fitem" style="color:var(--p-muted)">本章内容与以上设定一致。</div>
+          </div>
+          <div class="pane" data-pane="fore">
+            <div class="plabel"><span>未回收 · 3</span><a>看板</a></div>
+            <div class="fitem"><b>铜钥匙的来历</b><span class="m">第 3 章埋设 · 预期第 15 章前回收</span></div>
+            <div class="fitem"><b>顾怀舟的失踪</b><span class="m">第 8 章埋设 · 预期第 20 章前回收</span></div>
+            <div class="fitem"><b>潮生会的徽记</b><span class="m">第 6 章埋设 · 没有预期</span></div>
+            <div class="plabel" style="margin-top:14px"><span>本章变化</span></div>
+            <div class="fitem"><b>疑似回收 · 灯塔的灯</b><span class="m">“灯塔的灯忽然暗了一下”</span><div style="display:flex;gap:6px;margin-top:6px"><button class="btn sm">确认回收</button><button class="btn sm ghost">否认</button></div></div>
+          </div>
+          <div class="pane" data-pane="review">
+            <div class="plabel"><span>审稿 · 第 12 章</span><a>重跑</a></div>
+            <div style="display:flex;gap:6px;margin-bottom:10px"><span class="badge run">警告 2</span><span class="badge ai">提示 1</span></div>
+            <div class="issue w"><span class="sev"></span><div><b>前后矛盾</b>第 5 章写的是右臂受伤，这里写左臂。<span class="loc">定位</span></div></div>
+            <div class="issue"><span class="sev"></span><div><b>角色 OOC</b>林晚在第 9 章已烧掉调查笔记，此处主动追问缺少触发点。<span class="loc">定位</span></div></div>
+            <div class="issue"><span class="sev"></span><div><b>伏笔</b>第 1 章的“灯从不熄灭”在本文被推翻。<span class="loc">定位</span></div></div>
+            <div class="plabel" style="margin-top:14px"><span>已处理 · 4</span></div>
+            <div class="fitem" style="color:var(--p-muted)">上次审稿的 4 条意见已忽略或解决，不会重复提示。</div>
+          </div>
+          <div class="pane" data-pane="ai">
+            <div class="plabel"><span>上下文</span></div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px"><span class="chip on">本章出场 9</span><span class="chip on">上一章摘要</span><span class="chip on">相关伏笔 2</span></div>
+            <div class="msg user">林晚在这里的追问，和她烧掉笔记的决定矛盾吗？</div>
+            <div class="msg ai">有冲突。第 9 章她烧掉了调查笔记，动机栏写的是“只想把妹妹的案子了结”。这里主动追查顾怀舟，需要一个触发点，比如她发现钥匙上的徽记。<span class="ev"><svg class="ic sm"><use href="#i-file"/></svg>查看证据：第 9 章 · 动机</span></div>
+            <div class="ainput">问点什么<svg class="ic sm"><use href="#i-send"/></svg></div>
+          </div>
+        </aside>
+      </div>
+      <div class="statusbar" id="n-status">
+        <span>第 12 章 · <b>3,214</b> 字</span>
+        <span class="goal">今日 <b>+1,203</b> / 2,000<i><b style="width:60%"></b></i></span>
+        <span class="grow"></span>
+        <span>分析到 <b>v13</b></span>
+        <span>自动保存开</span>
+      </div>
+      <div class="entcard"></div>
+    </div>
+    <i class="pin" data-for="n-binder" data-dy="30">1</i>
+    <i class="pin" data-for="n-ent" data-side="gutter">2</i>
+    <i class="pin" data-for="n-ghost" data-side="gutter">3</i>
+    <i class="pin" data-for="n-panel" data-dy="30">4</i>
+    <i class="pin" data-for="n-status">5</i>
+  </div></div></div>
+  <ol class="callouts">
+    <li><b>1</b>装订器：卷、章、设定、备忘在同一棵树里。当前章显示字数，正在分析的章显示状态。</li>
+    <li><b>2</b>实体高亮：角色、地点、势力、物品四种下划线。鼠标悬停看卡片，点击跳到设定。</li>
+    <li><b>3</b>幽灵续写：停顿后出现，Tab 接受，Esc 拒绝，继续打字即消失。</li>
+    <li><b>4</b>参照面板：出场、设定、伏笔、审稿、AI 五个页签，默认列出本章出场实体。</li>
+    <li><b>5</b>状态栏：本章字数、今日增量与目标、分析进度、保存状态。点击保存状态可立即保存。</li>
+    <li><b>6</b>章节元信息：梗概、POV、地点、目标字数折叠在正文上方，点一下展开编辑。</li>
+  </ol>
+</section>
+
+<!-- ───────────── 导航检索 ───────────── -->
+<section id="navi">
+  <div class="sec-head"><span class="sec-num">05</span><div><h2>导航与检索</h2><p>所有跳转都从键盘完成。命令面板跳文档、实体、执行命令；全局搜索跨正文、设定、实体，结果里高亮命中。</p></div></div>
+  <div class="ab-head"><span class="ab-name">命令面板 / 全局搜索</span><span class="ab-size">1440 × 500</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:500"><div class="artboard">
+    <div class="app" style="grid-template-rows:1fr;position:relative">
+      <div class="pal-area"><div class="ghostlines"><i style="width:78%"></i><i style="width:92%"></i><i style="width:64%"></i><i style="width:88%"></i><i style="width:71%"></i><i style="width:95%"></i><i style="width:58%"></i><i style="width:83%"></i><i style="width:76%"></i><i style="width:90%"></i><i style="width:62%"></i><i style="width:80%"></i></div>
+      <div class="veil"></div>
+      <div class="pal">
+        <div class="pal-in"><svg class="ic"><use href="#i-search"/></svg><span class="ph">跳转、搜索或执行命令</span></div>
+        <div class="pal-group">文档</div>
+        <div class="pal-item on"><svg class="ic"><use href="#i-file"/></svg>第 12 章 潮信<span class="r">卷一 雾起</span></div>
+        <div class="pal-item"><svg class="ic"><use href="#i-users"/></svg>人物设定 · 林晚<span class="r">设定</span></div>
+        <div class="pal-group">实体</div>
+        <div class="pal-item"><span class="dot c"></span>沈砚<span class="r">角色 · 出场 4 章</span></div>
+        <div class="pal-item"><span class="dot i"></span>铜钥匙<span class="r">物品 · 出场 2 章</span></div>
+        <div class="pal-group">命令</div>
+        <div class="pal-item"><svg class="ic"><use href="#i-focus"/></svg>专注模式<span class="r">⌘\</span></div>
+        <div class="pal-item"><svg class="ic"><use href="#i-clock"/></svg>打快照<span class="r">⌘⇧S</span></div>
+        <div class="pal-item"><svg class="ic"><use href="#i-spark"/></svg>发起审稿<span class="r">⌘R</span></div>
+        <div class="pal-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>Esc 关闭</span></div>
+      </div></div>
+      <div class="sr">
+        <div class="sr-head"><svg class="ic"><use href="#i-search"/></svg>钥匙<span class="n">5 处结果</span></div>
+        <div class="chips"><span class="chip on">全部 5</span><span class="chip">正文 3</span><span class="chip">设定 1</span><span class="chip">实体 1</span></div>
+        <div class="sr-item"><div class="st"><b>第 12 章 潮信</b><span class="path">卷一 雾起</span></div><p>……<mark>铜钥匙</mark>被她攥在掌心里，棱角硌得生疼。</p></div>
+        <div class="sr-item"><div class="st"><b>第 3 章 铜钥匙</b><span class="path">卷一 雾起</span></div><p>……顾怀舟从怀里摸出一把<mark>铜钥匙</mark>，压在她手心上。</p></div>
+        <div class="sr-item"><div class="st"><b>铜钥匙</b><span class="path">实体 · 物品</span></div><p>顾怀舟交给林晚，刻着潮生会的徽记。来历未回收。</p></div>
+        <div class="sr-item"><div class="st"><b>第 6 章 潮生会</b><span class="path">卷一 雾起</span></div><p>……徽记的纹路和那把<mark>铜钥匙</mark>上的一模一样。</p></div>
+      </div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 脚本工作台 ───────────── -->
+<section id="game">
+  <div class="sec-head"><span class="sec-num">06</span><div><h2>脚本工作台</h2><p>同一种外壳，编辑区换成结构化的块。行首打“角色名：”就是一句台词，回车续写同一角色。出口块写分支，校验面板实时列出结构问题，不花 AI 的钱。</p></div></div>
+  <div class="ab-head"><span class="ab-name">工作台 · 场景「飞艇甲板」</span><span class="ab-size">1440 × 860</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:860"><div class="artboard">
+    <div class="app">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">星烬纪行<span class="chip">游戏脚本</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span class="on">写作</span><span>实体</span><span>伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="crumb">剧情<svg class="ic sm"><use href="#i-chev-r"/></svg>飞艇甲板</span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索剧情、设定、变量<span class="kbd">⌘⇧F</span></span>
+        <button class="ibtn"><svg class="ic"><use href="#i-focus"/></svg></button>
+        <button class="ibtn"><svg class="ic"><use href="#i-moon"/></svg></button>
+        <span class="ibtn"><svg class="ic"><use href="#i-sliders"/></svg><span class="kbd">⌘K</span></span>
+        <span class="savestate"><svg class="ic sm"><use href="#i-check"/></svg>已保存 15:02</span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="main">
+        <aside class="binder">
+          <div class="binder-head"><span>装订器</span><span class="ibtn" style="height:22px;min-width:22px"><svg class="ic sm"><use href="#i-plus"/></svg></span></div>
+          <ul class="tree">
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-branch"/></svg><span class="t">剧情</span><span class="n">7</span></li>
+            <li class="ti on" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">飞艇甲板</span><span class="chip on" style="padding:0 6px;font-size:11px">起点</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">浮岛集市</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">星语塔</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">灯塔地下室</span><span class="badge err">死路</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-flag"/></svg><span class="t">结局 · 守望</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-flag"/></svg><span class="t">结局 · 归途</span></li>
+            <li class="ti" style="padding-left:26px;color:var(--p-muted)"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">废弃码头</span><span class="badge run">不可达</span></li>
+            <li class="ti sec" style="margin-top:8px"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-book"/></svg><span class="t">设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">背景设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-users"/></svg><span class="t">角色设定</span><span class="n">3</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot c"></span><span class="t">艾琳</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot c"></span><span class="t">柯尔</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot c"></span><span class="t">薇拉</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-table"/></svg><span class="t">数值设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">大纲</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-note"/></svg><span class="t">备忘</span></li>
+          </ul>
+          <div class="binder-foot"><svg class="ic sm"><use href="#i-trash"/></svg>回收站</div>
+        </aside>
+        <section class="center">
+          <div class="tabs">
+            <span class="tab on">飞艇甲板<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab"><svg class="ic sm"><use href="#i-branch"/></svg>剧情图</span>
+            <span class="tab"><svg class="ic sm"><use href="#i-table"/></svg>数值设定</span>
+            <span class="tab add"><svg class="ic sm"><use href="#i-plus"/></svg></span>
+          </div>
+          <div class="editor" style="padding-right:32px">
+            <div class="script">
+              <div class="blk scene"><span class="lb"><svg class="ic sm"><use href="#i-pin"/></svg>场景</span><span class="tx">飞艇甲板<span>夜 · 风大</span></span></div>
+              <div class="blk"><span class="lb"><svg class="ic sm"><use href="#i-list"/></svg>旁白</span><span class="tx">蒸汽飞艇“白鸦号”穿过云层，舷窗外是碎星带。</span></div>
+              <div class="blk"><span class="lb"><span class="spk"><i>艾</i>艾琳</span></span><span class="tx">又回到这里了。<span class="emo">凝视远方</span></span></div>
+              <div class="blk"><span class="lb"><span class="spk k"><i>柯</i>柯尔</span></span><span class="tx">下面有人在等我们。<span class="emo">按住剑柄</span></span></div>
+              <div class="blk stage-dir"><span class="lb"><svg class="ic sm"><use href="#i-film"/></svg>演出</span><span class="tx">镜头拉远 · BGM 切到紧张曲 · 风雪特效</span></div>
+              <div class="blk" style="align-items:start"><span class="lb" style="padding-top:12px"><svg class="ic sm"><use href="#i-branch"/></svg>选项</span>
+                <div class="choice">
+                  <div class="opt"><span class="no">1</span><span>追问柯尔</span><span class="cond">柯尔信任 ≥ 2</span><span class="to">浮岛集市<svg class="ic sm"><use href="#i-arrow-r"/></svg></span></div>
+                  <div class="opt"><span class="no">2</span><span>独自下船</span><span></span><span class="to">星语塔<svg class="ic sm"><use href="#i-arrow-r"/></svg></span></div>
+                  <div class="opt"><span class="no">3</span><span>留在甲板</span><span></span><span class="to">结局 · 守望<svg class="ic sm"><use href="#i-arrow-r"/></svg></span></div>
+                </div>
+              </div>
+              <div class="blk cmt"><span class="lb"><svg class="ic sm"><use href="#i-note"/></svg>注释</span><span class="tx">艾琳在这里换第二套立绘；柯尔的剑不出鞘。</span></div>
+            </div>
+          </div>
+        </section>
+        <aside class="panel">
+          <div class="ptabs">
+            <span class="ptab on">校验</span><span class="ptab">出场</span><span class="ptab">设定</span><span class="ptab">变量</span><span class="ptab">AI</span>
+          </div>
+          <div class="pane on">
+            <div class="plabel"><span>结构校验 · 实时</span><a>全部 4</a></div>
+            <div class="issue e"><span class="sev"></span><div><b>场景「灯塔地下室」是死路</b>没有出口，也没有标为结局。<span class="loc">定位</span></div></div>
+            <div class="issue w"><span class="sev"></span><div><b>变量「艾琳好感」只写不读</b>在 2 个场景里赋值，没有任何条件读取它。<span class="loc">定位</span></div></div>
+            <div class="issue w"><span class="sev"></span><div><b>台词说话人「薇拉」未登记</b>星语塔第 4 句。角色设定里没有这个角色。<span class="loc">定位</span></div></div>
+            <div class="issue"><span class="sev"></span><div><b>条件「柯尔信任 ≥ 2」此前没有赋值</b>从起点到本场景的路径上，这个变量恒为 0。<span class="loc">定位</span></div></div>
+            <div class="plabel" style="margin-top:14px"><span>变量</span><a>管理</a></div>
+            <div class="varrow"><span class="dot f"></span>柯尔信任<code>int · 0</code></div>
+            <div class="varrow"><span class="dot f"></span>艾琳好感<code>int · 0</code></div>
+            <div class="varrow"><span class="dot f"></span>星烬碎片<code>bool · false</code></div>
+            <div class="varrow"><span class="dot f"></span>飞艇燃料<code>int · 100</code></div>
+          </div>
+        </aside>
+      </div>
+      <div class="statusbar">
+        <span>场景 <b>1 / 7</b></span><span>台词 <b>2</b></span><span>分支 <b>3</b></span>
+        <span class="grow"></span>
+        <span style="color:var(--sev-e)">校验 <b style="color:var(--sev-e)">4</b> 个问题</span>
+        <span>自动保存开</span>
+      </div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 剧情图 ───────────── -->
+<section id="graph">
+  <div class="sec-head"><span class="sec-num">07</span><div><h2>剧情图</h2><p>节点是场景文档，边由出口块派生，图和脚本只有一份事实来源。悬停节点看它的出入边，点击看场景预览。死路和不可达节点直接在图上标出来。</p></div></div>
+  <div class="ab-head"><span class="ab-name">剧情图 · 星烬纪行</span><span class="ab-size">1440 × 720 · 可交互</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:720"><div class="artboard" id="ab-graph">
+    <div class="app">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">星烬纪行<span class="chip">游戏脚本</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span class="on">写作</span><span>实体</span><span>伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="crumb">剧情<svg class="ic sm"><use href="#i-chev-r"/></svg>剧情图</span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索剧情、设定、变量<span class="kbd">⌘⇧F</span></span>
+        <button class="ibtn"><svg class="ic"><use href="#i-sliders"/></svg><span class="kbd">⌘K</span></button>
+        <span class="savestate"><svg class="ic sm"><use href="#i-check"/></svg>已保存 15:02</span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="main">
+        <aside class="binder">
+          <div class="binder-head"><span>装订器</span><span class="ibtn" style="height:22px;min-width:22px"><svg class="ic sm"><use href="#i-plus"/></svg></span></div>
+          <ul class="tree">
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-branch"/></svg><span class="t">剧情</span><span class="n">7</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">飞艇甲板</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">浮岛集市</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">星语塔</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">灯塔地下室</span><span class="badge err">死路</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-flag"/></svg><span class="t">结局 · 守望</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-flag"/></svg><span class="t">结局 · 归途</span></li>
+            <li class="ti" style="padding-left:26px;color:var(--p-muted)"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">废弃码头</span></li>
+            <li class="ti sec" style="margin-top:8px"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-book"/></svg><span class="t">设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">背景设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-users"/></svg><span class="t">角色设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-table"/></svg><span class="t">数值设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">大纲</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-note"/></svg><span class="t">备忘</span></li>
+          </ul>
+          <div class="binder-foot"><svg class="ic sm"><use href="#i-trash"/></svg>回收站</div>
+        </aside>
+        <section class="center">
+          <div class="tabs">
+            <span class="tab">飞艇甲板</span>
+            <span class="tab on"><svg class="ic sm"><use href="#i-branch"/></svg>剧情图</span>
+            <span class="tab"><svg class="ic sm"><use href="#i-table"/></svg>数值设定</span>
+            <span class="tab add"><svg class="ic sm"><use href="#i-plus"/></svg></span>
+          </div>
+          <div class="canvas" id="g-canvas">
+            <div class="gtools"><button class="btn sm"><svg class="ic sm"><use href="#i-refresh"/></svg>自动布局</button><button class="btn sm"><svg class="ic sm"><use href="#i-zoom"/></svg>适应窗口</button><button class="btn sm"><svg class="ic sm"><use href="#i-plus"/></svg>新建场景</button></div>
+            <div class="gstat"><span><b>7</b>场景</span><span><b>6</b>分支</span><span><b>2</b>结局</span><span><b>1</b>不可达</span></div>
+          </div>
+        </section>
+        <aside class="panel">
+          <div class="ptabs"><span class="ptab on">校验</span><span class="ptab">变量</span><span class="ptab">AI</span></div>
+          <div class="pane on">
+            <div class="plabel"><span>选中场景</span></div>
+            <div class="fitem" id="g-preview"><b>飞艇甲板</b><span class="m">起点 · 台词 2 · 出口 3</span><br>艾琳：又回到这里了。</div>
+            <div class="plabel" style="margin-top:14px"><span>结构校验 · 2</span></div>
+            <div class="issue e"><span class="sev"></span><div><b>「灯塔地下室」是死路</b>没有出口，也没有标为结局。<span class="loc">定位</span></div></div>
+            <div class="issue w"><span class="sev"></span><div><b>「废弃码头」不可达</b>没有任何出口指向它。<span class="loc">定位</span></div></div>
+            <div class="plabel" style="margin-top:14px"><span>图例</span></div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px"><span class="chip on">起点</span><span class="chip">结局</span><span class="badge err">死路</span><span class="badge run">不可达</span></div>
+          </div>
+        </aside>
+      </div>
+      <div class="statusbar"><span>剧情图</span><span>缩放 <b>100%</b></span><span class="grow"></span><span style="color:var(--sev-e)">校验 <b style="color:var(--sev-e)">2</b> 个问题</span><span>自动保存开</span></div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 审稿 ───────────── -->
+<section id="review">
+  <div class="sec-head"><span class="sec-num">08</span><div><h2>审稿</h2><p>审稿意见贴在出问题的句子旁边。点开看证据：和哪条设定、哪条时间线事实、哪个伏笔冲突。忽略过的意见不会重复提。</p></div></div>
+  <div class="ab-head"><span class="ab-name">审稿批注 · 第 12 章</span><span class="ab-size">1440 × 720</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:720"><div class="artboard">
+    <div class="app">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">雾港来信<span class="chip">小说</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span class="on">写作</span><span>实体</span><span>伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="crumb">卷一 雾起<svg class="ic sm"><use href="#i-chev-r"/></svg>第 12 章 潮信</span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索全书、设定、实体<span class="kbd">⌘⇧F</span></span>
+        <button class="ibtn"><svg class="ic"><use href="#i-focus"/></svg></button>
+        <span class="ibtn"><svg class="ic"><use href="#i-sliders"/></svg><span class="kbd">⌘K</span></span>
+        <span class="savestate"><svg class="ic sm"><use href="#i-check"/></svg>已保存 14:32</span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="main">
+        <aside class="binder">
+          <div class="binder-head"><span>装订器</span></div>
+          <ul class="tree">
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-folder"/></svg><span class="t">卷一 雾起</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 10 章 白鹭酒馆</span><span class="n">2,918</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 11 章 暗礁</span><span class="n">3,156</span></li>
+            <li class="ti on" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 12 章 潮信</span><span class="badge run">3</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 13 章 暗流</span><span class="n">1,204</span></li>
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-r"/></svg><svg class="ic sm"><use href="#i-folder"/></svg><span class="t">卷二 潮落</span></li>
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-book"/></svg><span class="t">设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">大纲 · 全书</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-users"/></svg><span class="t">人物设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-pin"/></svg><span class="t">世界观</span></li>
+          </ul>
+        </aside>
+        <section class="center">
+          <div class="tabs">
+            <span class="tab on">第 12 章 潮信<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab">人物设定 · 林晚<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab add"><svg class="ic sm"><use href="#i-plus"/></svg></span>
+          </div>
+          <div class="editor" style="padding-top:26px">
+            <div class="prose">
+              <h1 class="chtitle" style="margin-bottom:20px">第十二章　潮信</h1>
+              <p>潮水在午夜前后退了半尺。<span class="ent c">林晚</span>站在<span class="ent l">白鹭酒馆</span>二楼的窗边，看着<span class="ent l">码头</span>上的渔火一盏盏灭下去。<span class="ent i">铜钥匙</span>被她攥在掌心里，棱角硌得生疼。</p>
+              <p>三天前，<span class="ent c">顾怀舟</span>把这枚钥匙塞进她手心，只说了一句“去<span class="ent l">旧船坞</span>，找<span class="ent c">沈砚</span>”。然后他就消失了，像从来没有存在过。</p>
+              <p>楼梯上传来脚步声。林晚没有回头。</p>
+              <div class="prow">
+                <p>“你来得比我想的早。”沈砚靠在门框上，<span class="fm">左臂的旧伤<span class="fn">1</span></span>让他抬手的动作慢了半拍。</p>
+                <div class="mcard on">
+                  <div class="mh"><svg class="ic sm" style="color:var(--sev-w)"><use href="#i-alert"/></svg>前后矛盾 · 警告</div>
+                  第 5 章写的是右臂受伤，这里写的是左臂。
+                  <span class="ev">证据 · 事实 · 第 5 章<br>沈砚右臂被缆绳擦伤</span>
+                  <div style="color:var(--p-muted);font-size:11.5px">建议：改为“右臂的旧伤”</div>
+                  <div class="acts"><button class="btn sm primary">接受修改</button><button class="btn sm">忽略</button></div>
+                </div>
+              </div>
+              <div class="prow">
+                <p><span class="fm i">“顾怀舟在哪？”<span class="fn">2</span></span></p>
+              </div>
+              <p>“他欠<span class="ent f">潮生会</span>一条命。”沈砚说，“也欠我一条。”</p>
+              <div class="prow">
+                <p>窗外，<span class="fm i"><span class="ent l">灯塔</span>的灯忽然暗了一下<span class="fn">3</span></span>，又亮起来。</p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <aside class="panel">
+          <div class="ptabs"><span class="ptab">出场</span><span class="ptab">设定</span><span class="ptab">伏笔</span><span class="ptab on">审稿</span><span class="ptab">AI</span></div>
+          <div class="pane on">
+            <div class="plabel"><span>审稿 · 第 12 章 · 基于 v13</span><a>重跑</a></div>
+            <div style="display:flex;gap:6px;margin-bottom:10px"><span class="chip on">全部 3</span><span class="chip">矛盾 1</span><span class="chip">OOC 1</span><span class="chip">伏笔 1</span></div>
+            <div class="issue w" style="border-color:var(--p-accent)"><span class="sev"></span><div><b>前后矛盾 · 左臂的旧伤</b>第 5 章写的是右臂受伤。<span class="loc">正在查看</span></div></div>
+            <div class="issue"><span class="sev"></span><div><b>角色 OOC · 主动追问</b>第 9 章已烧掉调查笔记，缺少触发点。<span class="loc">定位</span></div></div>
+            <div class="issue"><span class="sev"></span><div><b>伏笔 · 灯塔的灯</b>第 1 章“灯从不熄灭”在本文被推翻。<span class="loc">定位</span></div></div>
+            <div class="plabel" style="margin-top:14px"><span>已处理 · 4</span></div>
+            <div class="fitem" style="color:var(--p-muted)"><b>设定冲突 · 潮生会</b>已忽略 · 上一轮</div>
+            <div class="fitem" style="color:var(--p-muted)"><b>文笔 · 对话节奏</b>已解决 · 上一轮</div>
+          </div>
+        </aside>
+      </div>
+      <div class="statusbar"><span>第 12 章 · <b>3,214</b> 字</span><span>审稿 <b>3</b> 条待处理</span><span class="grow"></span><span>分析到 <b>v13</b></span><span>自动保存开</span></div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── AI 辅助 ───────────── -->
+<section id="assist">
+  <div class="sec-head"><span class="sec-num">09</span><div><h2>AI 辅助</h2><p>选中文字，工具条出现在选区上方。结果流式输出，以差异预览贴在选区后面：删除线是原文，高亮是新增。接受是一个事务，一步撤销；拒绝只是清掉预览。</p></div></div>
+  <div class="ab-head"><span class="ab-name">行内改写 · 差异预览</span><span class="ab-size">1440 × 720 · 可交互</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:720"><div class="artboard" id="ab-assist">
+    <div class="app">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">雾港来信<span class="chip">小说</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span class="on">写作</span><span>实体</span><span>伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="crumb">卷一 雾起<svg class="ic sm"><use href="#i-chev-r"/></svg>第 12 章 潮信</span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索全书、设定、实体<span class="kbd">⌘⇧F</span></span>
+        <button class="ibtn"><svg class="ic"><use href="#i-focus"/></svg></button>
+        <span class="ibtn"><svg class="ic"><use href="#i-sliders"/></svg><span class="kbd">⌘K</span></span>
+        <span class="savestate"><svg class="ic sm"><use href="#i-check"/></svg>已保存 14:32</span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="main">
+        <aside class="binder">
+          <div class="binder-head"><span>装订器</span></div>
+          <ul class="tree">
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-folder"/></svg><span class="t">卷一 雾起</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 10 章 白鹭酒馆</span><span class="n">2,918</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 11 章 暗礁</span><span class="n">3,156</span></li>
+            <li class="ti on" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 12 章 潮信</span><span class="n">3,214</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">第 13 章 暗流</span><span class="n">1,204</span></li>
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-r"/></svg><svg class="ic sm"><use href="#i-folder"/></svg><span class="t">卷二 潮落</span></li>
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-book"/></svg><span class="t">设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">大纲 · 全书</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-users"/></svg><span class="t">人物设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-pin"/></svg><span class="t">世界观</span></li>
+          </ul>
+        </aside>
+        <section class="center">
+          <div class="tabs">
+            <span class="tab on">第 12 章 潮信<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab">人物设定 · 林晚<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab add"><svg class="ic sm"><use href="#i-plus"/></svg></span>
+          </div>
+          <div class="editor" style="padding:52px 200px 0 32px">
+            <div class="prose">
+              <p>“你来得比我想的早。”沈砚靠在门框上，左臂的旧伤让他抬手的动作慢了半拍。</p>
+              <p>“顾怀舟在哪？”</p>
+              <div class="prow" style="margin-bottom:.5em">
+                <div class="seltool" id="a-tool">
+                  <button class="on" data-run><svg class="ic sm"><use href="#i-spark"/></svg>润色</button><button>扩写</button><button>缩写</button><button>改口吻</button><button>转对话</button><span class="sep"></span><button>自由输入</button>
+                </div>
+                <p style="margin:0" id="a-para">“他欠<span class="ent f">潮生会</span>一条命。”<span class="sel" id="a-sel">沈砚说，</span>“也欠我一条。”</p>
+              </div>
+              <div class="suggest on" id="a-sug">
+                <div class="suggest-head"><svg class="ic sm"><use href="#i-spark"/></svg><span id="a-state">AI 建议 · 润色 · 生成中</span><span class="acts"><button class="btn sm primary" data-accept>接受 <span class="kbd" style="border-color:transparent;background:rgba(255,255,255,.2);color:#fff">↵</span></button><button class="btn sm" data-reject>拒绝 <span class="kbd">Esc</span></button></span></div>
+                <div class="suggest-body">“他欠<span class="ent f">潮生会</span>一条命。”<span class="del">沈砚说，</span><span class="ins" id="a-ins">沈砚的声音很轻，像在说一件早已结清的旧账，</span><span class="caret" id="a-caret"></span>“也欠我一条。”</div>
+              </div>
+              <p>窗外，<span class="ent l">灯塔</span>的灯忽然暗了一下，又亮起来。</p>
+            </div>
+          </div>
+        </section>
+        <aside class="panel">
+          <div class="ptabs"><span class="ptab">出场</span><span class="ptab">设定</span><span class="ptab">伏笔</span><span class="ptab">审稿</span><span class="ptab on">AI</span></div>
+          <div class="pane on">
+            <div class="plabel"><span>上下文 · 自动带上</span></div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px"><span class="chip on">本章出场 9</span><span class="chip on">上一章摘要</span><span class="chip on">相关伏笔 2</span><span class="chip on">沈砚的说话风格</span></div>
+            <div class="msg user">把沈砚这句改得更有分量，但不要让他多说话。</div>
+            <div class="msg ai">已按沈砚的说话风格改写：保留短句，只把“说”换成神态描写，没有新增台词。<span class="ev"><svg class="ic sm"><use href="#i-users"/></svg>依据：沈砚 · 说话风格</span></div>
+            <div class="msg user">再给两个不走原意的版本。</div>
+            <div class="msg ai" style="color:var(--p-muted)">正在生成…</div>
+            <div class="ainput">继续问，或直接说怎么改<svg class="ic sm"><use href="#i-send"/></svg></div>
+          </div>
+        </aside>
+      </div>
+      <div class="statusbar"><span>第 12 章 · <b>3,214</b> 字</span><span>选中 <b>5</b> 字</span><span class="grow"></span><span>AI 建议不自动保存</span><span>自动保存开</span></div>
+    </div>
+  </div></div></div>
+  <ol class="callouts">
+    <li><b>1</b>工具条跟着选区走：润色、扩写、缩写、改口吻、转对话，也可以自由输入要求。</li>
+    <li><b>2</b>差异预览：删除线是会被替换掉的原文，绿色是新增。生成过程中有光标闪烁。</li>
+    <li><b>3</b>接受时整段替换为一步撤销；拒绝只清掉预览，文档不变。输入期间改动选区，预览标为失效。</li>
+    <li><b>4</b>侧栏助手自动带上本章出场实体、上一章摘要、相关伏笔，回答里给出依据。</li>
+  </ol>
+</section>
+
+<!-- ───────────── 实体库 ───────────── -->
+<section id="entities">
+  <div class="sec-head"><span class="sec-num">10</span><div><h2>实体库</h2><p>实体卡是结构化记录的唯一权威：左边按类型列出，中间是设定卡，右边是事实时间线、关系和出场。AI 抽取的事实标为“待确认”，人改过或确认过的不再被 AI 覆盖。</p></div></div>
+  <div class="ab-head"><span class="ab-name">实体库 · 林晚</span><span class="ab-size">1440 × 760</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:760"><div class="artboard">
+    <div class="app" style="grid-template-rows:48px 1fr 28px">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">雾港来信<span class="chip">小说</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span>写作</span><span class="on">实体</span><span>伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索实体、别名<span class="kbd">⌘⇧F</span></span>
+        <button class="btn primary sm"><svg class="ic sm"><use href="#i-plus"/></svg>新建实体</button>
+        <span class="avatar">管</span>
+      </div>
+      <div class="entview">
+        <aside class="elist">
+          <input class="inp" placeholder="按名称或别名筛选" readonly>
+          <div class="chips"><span class="chip on">全部 9</span><span class="chip">角色 4</span><span class="chip">地点 3</span><span class="chip">势力 1</span><span class="chip">物品 1</span></div>
+          <div class="plabel"><span>角色</span></div>
+          <div class="erow on" style="background:var(--p-accent-soft)"><span class="dot c"></span><div><b>林晚</b><small>晚晚</small></div><span class="cnt">6 章</span></div>
+          <div class="erow"><span class="dot c"></span><div><b>沈砚</b><small>沈大夫</small></div><span class="cnt">5 章</span></div>
+          <div class="erow"><span class="dot c"></span><div><b>顾怀舟</b><small>老顾</small></div><span class="cnt">4 章</span></div>
+          <div class="erow"><span class="dot c"></span><div><b>秦九</b><small>九爷</small></div><span class="cnt">3 章</span></div>
+          <div class="plabel"><span>地点</span></div>
+          <div class="erow"><span class="dot l"></span><div><b>雾港</b><small>雾港市</small></div><span class="cnt">12 章</span></div>
+          <div class="erow"><span class="dot l"></span><div><b>白鹭酒馆</b><small>酒馆</small></div><span class="cnt">4 章</span></div>
+          <div class="erow"><span class="dot l"></span><div><b>旧船坞</b><small>西船坞</small></div><span class="cnt">3 章</span></div>
+          <div class="plabel"><span>势力 · 物品</span></div>
+          <div class="erow"><span class="dot f"></span><div><b>潮生会</b><small>潮生帮</small></div><span class="cnt">5 章</span></div>
+          <div class="erow"><span class="dot i"></span><div><b>铜钥匙</b><small>钥匙</small></div><span class="cnt">2 章</span></div>
+        </aside>
+        <section class="edetail">
+          <div class="dh"><span class="dot c" style="width:12px;height:12px"></span><h3>林晚</h3><span class="chip">角色</span><span class="badge ok">已确认</span><span class="grow"></span><button class="btn sm"><svg class="ic sm"><use href="#i-edit"/></svg>编辑</button><button class="btn sm"><svg class="ic sm"><use href="#i-file"/></svg>打开设定文档</button></div>
+          <div style="color:var(--p-muted);font-size:13px">别名：晚晚</div>
+          <p class="ds">前记者。为查妹妹坠海一案回到雾港，嘴上说只想把案子了结。</p>
+          <dl class="attrs">
+            <dt>身份</dt><dd>《雾港晨报》记者（已离职）</dd><dt>阵营</dt><dd>无</dd>
+            <dt>年龄</dt><dd>29</dd><dt>外貌</dt><dd>齐肩短发，左眉有一道疤</dd>
+            <dt>性格</dt><dd>执拗，嘴上克制，行动先于解释</dd><dt>说话风格</dt><dd>短句，很少用感叹词</dd>
+            <dt>动机</dt><dd class="wide">查清妹妹坠海一案</dd>
+            <dt>秘密</dt><dd class="wide">她手里有当晚的录音，删掉了一分钟</dd>
+            <dt>能力</dt><dd class="wide">游泳好；会开小型蒸汽船</dd>
+          </dl>
+        </section>
+        <aside class="eside">
+          <div class="plabel"><span>事实时间线</span><a>全部 7</a></div>
+          <ul class="tl">
+            <li class="ai"><b>第 12 章 · 得知顾怀舟欠潮生会一条命</b><div class="m">AI 抽取 · 待确认</div></li>
+            <li><b>第 9 章 · 烧掉调查笔记</b><div class="m">AI 抽取 · 已确认</div></li>
+            <li><b>第 3 章 · 收到顾怀舟的铜钥匙</b><div class="m">AI 抽取 · 已确认</div></li>
+            <li><b>第 1 章 · 回到雾港</b><div class="m">AI 抽取 · 已确认</div></li>
+          </ul>
+          <div class="plabel" style="margin-top:8px"><span>关系</span><a>关系图</a></div>
+          <div class="rel"><span class="dot c"></span>沈砚<span>互相试探</span><span class="badge ai">AI 检出</span></div>
+          <div class="rel"><span class="dot c"></span>顾怀舟<span>旧友</span></div>
+          <div class="rel"><span class="dot c"></span>秦九<span>敌对</span></div>
+          <div class="plabel" style="margin-top:8px"><span>出场</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="chip">第 1 章</span><span class="chip">第 2 章</span><span class="chip">第 3 章</span><span class="chip">第 5 章</span><span class="chip">第 9 章</span><span class="chip on">第 12 章</span></div>
+        </aside>
+      </div>
+      <div class="statusbar"><span>实体 <b>9</b></span><span>待确认 <b>2</b></span><span class="grow"></span><span>AI 抽取的事实不会覆盖已确认的内容</span></div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 伏笔看板 ───────────── -->
+<section id="foreshadow">
+  <div class="sec-head"><span class="sec-num">11</span><div><h2>伏笔看板</h2><p>AI 检出的伏笔只是候选，确认后才进入“未回收”。每张卡片写明埋设章节、原文和预期回收点；回收时由用户确认，不自动改状态。</p></div></div>
+  <div class="ab-head"><span class="ab-name">伏笔看板 · 可交互</span><span class="ab-size">1440 × 640</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:640"><div class="artboard" id="ab-board">
+    <div class="app" style="grid-template-rows:48px 1fr 28px">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">雾港来信<span class="chip">小说</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span>写作</span><span>实体</span><span class="on">伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索伏笔<span class="kbd">⌘⇧F</span></span>
+        <button class="btn primary sm"><svg class="ic sm"><use href="#i-plus"/></svg>新建伏笔</button>
+        <span class="avatar">管</span>
+      </div>
+      <div class="board">
+        <div class="bcol" data-col="cand">
+          <div class="bcol-head"><b>候选</b><span class="badge ai">AI 检出 2</span></div>
+          <div class="bcard" data-card>
+            <b>灯塔的灯暗了一下</b>
+            <div class="q">“灯塔的灯忽然暗了一下，又亮起来。”</div>
+            <div class="m">第 12 章 · AI 检出为新埋设</div>
+            <div class="acts"><button class="btn sm primary" data-move="open">确认</button><button class="btn sm" data-move="drop">放弃</button></div>
+          </div>
+          <div class="bcard" data-card>
+            <b>沈砚说“也欠我一条”</b>
+            <div class="q">“他欠潮生会一条命。”沈砚说，“也欠我一条。”</div>
+            <div class="m">第 12 章 · 可能是新伏笔</div>
+            <div class="acts"><button class="btn sm primary" data-move="open">确认</button><button class="btn sm" data-move="drop">放弃</button></div>
+          </div>
+        </div>
+        <div class="bcol" data-col="open">
+          <div class="bcol-head"><b>未回收</b><span>3</span></div>
+          <div class="bcard"><b>铜钥匙的来历</b><div class="q">“顾怀舟从怀里摸出一把铜钥匙，压在她手心上。”</div><div class="m">第 3 章埋设 · 预期第 15 章前回收</div></div>
+          <div class="bcard"><b>顾怀舟的失踪</b><div class="q">“他的铺位空着，邮袋还挂在钩上。”</div><div class="m">第 8 章埋设 · 预期第 20 章前回收</div></div>
+          <div class="bcard"><b>潮生会的徽记</b><div class="q">“门楣上刻着一枚浪花纹的徽记。”</div><div class="m">第 6 章埋设 · 没有预期</div></div>
+        </div>
+        <div class="bcol" data-col="done">
+          <div class="bcol-head"><b>已回收</b><span>2</span></div>
+          <div class="bcard"><b>妹妹坠海当晚的目击者</b><div class="q">“老秦说，那晚他看见有人上了船。”</div><div class="m">第 2 章埋设 → 第 11 章回收</div></div>
+          <div class="bcard"><b>白鹭酒馆的二楼</b><div class="q">“二楼的窗正对着码头。”</div><div class="m">第 4 章埋设 → 第 10 章回收</div></div>
+        </div>
+        <div class="bcol" data-col="drop">
+          <div class="bcol-head"><b>已放弃</b><span>1</span></div>
+          <div class="bcard" style="color:var(--p-muted)"><b>码头的老猫</b><div class="q">“一只缺了耳朵的老猫蹲在缆桩上。”</div><div class="m">第 1 章 · 作者放弃</div></div>
+        </div>
+      </div>
+      <div class="statusbar"><span>未回收 <b class="st-open">3</b></span><span>候选 <b class="st-cand">2</b></span><span class="grow"></span><span>超期未回收 <b>0</b></span></div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 数值设定 ───────────── -->
+<section id="numeric">
+  <div class="sec-head"><span class="sec-num">12</span><div><h2>数值设定</h2><p>数值表是带类型的表格，公式引用同表的列。校验由后端解析后给出，不靠模型猜：未知的列、类型不对、循环引用、离群值都在表下直接指出。</p></div></div>
+  <div class="ab-head"><span class="ab-name">数值设定 · 表格与公式</span><span class="ab-size">1440 × 800</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:800"><div class="artboard">
+    <div class="app">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">星烬纪行<span class="chip">游戏脚本</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span class="on">写作</span><span>实体</span><span>伏笔</span><span>美术</span><span>设置</span></span>
+        <span class="crumb">设定<svg class="ic sm"><use href="#i-chev-r"/></svg>数值设定</span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索数值、技能、变量<span class="kbd">⌘⇧F</span></span>
+        <span class="ibtn"><svg class="ic"><use href="#i-sliders"/></svg><span class="kbd">⌘K</span></span>
+        <span class="savestate"><svg class="ic sm"><use href="#i-check"/></svg>已保存 15:10</span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="main">
+        <aside class="binder">
+          <div class="binder-head"><span>装订器</span></div>
+          <ul class="tree">
+            <li class="ti sec"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-branch"/></svg><span class="t">剧情</span><span class="n">7</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">飞艇甲板</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">浮岛集市</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">星语塔</span></li>
+            <li class="ti sec" style="margin-top:8px"><svg class="ic sm"><use href="#i-chev-d"/></svg><svg class="ic sm"><use href="#i-book"/></svg><span class="t">设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">背景设定</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-users"/></svg><span class="t">角色设定</span></li>
+            <li class="ti on" style="padding-left:26px"><svg class="ic sm"><use href="#i-table"/></svg><span class="t">数值设定</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot i"></span><span class="t">角色基础属性</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot i"></span><span class="t">技能</span><span class="badge err">1</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot i"></span><span class="t">成长曲线</span></li>
+            <li class="ti" style="padding-left:44px"><span class="dot i"></span><span class="t">敌人</span></li>
+            <li class="ti" style="padding-left:26px"><svg class="ic sm"><use href="#i-file"/></svg><span class="t">大纲</span></li>
+          </ul>
+        </aside>
+        <section class="center">
+          <div class="tabs">
+            <span class="tab">飞艇甲板</span>
+            <span class="tab"><svg class="ic sm"><use href="#i-branch"/></svg>剧情图</span>
+            <span class="tab on"><svg class="ic sm"><use href="#i-table"/></svg>数值设定<svg class="ic sm x"><use href="#i-x"/></svg></span>
+            <span class="tab add"><svg class="ic sm"><use href="#i-plus"/></svg></span>
+          </div>
+          <div class="editor" style="padding-right:32px">
+            <div class="numdoc">
+              <h3>角色基础属性</h3>
+              <div class="sub">Lv.1 初始值 · 列为数字类型</div>
+              <table class="ntable">
+                <thead><tr><th class="rn"></th><th><span class="ct">文</span>角色</th><th><span class="ct">#</span>生命</th><th><span class="ct">#</span>攻击</th><th><span class="ct">#</span>防御</th><th><span class="ct">#</span>速度</th><th><span class="ct">#</span>暴击率</th></tr></thead>
+                <tbody>
+                  <tr><td class="rn">1</td><td>艾琳</td><td class="num">620</td><td class="num">48</td><td class="num">35</td><td class="num">112</td><td class="num">8%</td></tr>
+                  <tr><td class="rn">2</td><td>柯尔</td><td class="num">980</td><td class="num">72</td><td class="num">58</td><td class="num">96</td><td class="num">12%</td></tr>
+                  <tr><td class="rn">3</td><td>薇拉</td><td class="num">540</td><td class="num">41</td><td class="num">30</td><td class="num">124</td><td class="num">15%</td></tr>
+                </tbody>
+              </table>
+              <div class="tblmsg w"><svg class="ic sm"><use href="#i-alert"/></svg>柯尔的防御在同等级角色中高于均值 1.9 个标准差</div>
+              <h3>技能</h3>
+              <div class="sub">倍率为公式，引用同表的攻击列与等级</div>
+              <div class="fbar"><span class="fx">ƒx</span><span class="ref">F3</span><span>= atk * 1.8 + lv * 3</span></div>
+              <table class="ntable">
+                <thead><tr><th class="rn"></th><th><span class="ct">文</span>技能</th><th><span class="ct">文</span>归属</th><th><span class="ct">#</span>消耗</th><th><span class="ct">#</span>冷却</th><th><span class="ct">ƒ</span>倍率</th></tr></thead>
+                <tbody>
+                  <tr><td class="rn">1</td><td>星辉弹</td><td>艾琳</td><td class="num">12</td><td class="num">1.5s</td><td class="num">= atk * 1.2 + lv * 2</td></tr>
+                  <tr><td class="rn">2</td><td>断潮斩</td><td>柯尔</td><td class="num">20</td><td class="num">4s</td><td class="num sel">= atk * 1.8 + lv * 3</td></tr>
+                  <tr><td class="rn">3</td><td>星陨</td><td>艾琳</td><td class="num">45</td><td class="num">12s</td><td class="num bad">= matk * 3.2</td></tr>
+                </tbody>
+              </table>
+              <div class="tblmsg"><svg class="ic sm"><use href="#i-alert"/></svg>技能「星陨」的倍率公式引用了不存在的列 matk</div>
+            </div>
+          </div>
+        </section>
+        <aside class="panel">
+          <div class="ptabs"><span class="ptab on">校验</span><span class="ptab">变量</span><span class="ptab">AI</span></div>
+          <div class="pane on">
+            <div class="plabel"><span>数值校验 · 2</span></div>
+            <div class="issue e"><span class="sev"></span><div><b>公式引用了不存在的列</b>技能「星陨」· 倍率 · matk。<span class="loc">定位</span></div></div>
+            <div class="issue w"><span class="sev"></span><div><b>数值离群</b>柯尔 · 防御 58，高于同等级均值 1.9 个标准差。<span class="loc">定位</span></div></div>
+            <div class="plabel" style="margin-top:14px"><span>剧情里引用到的数值</span></div>
+            <div class="fitem"><b>断潮斩 · 冷却 4s</b><span class="m">浮岛集市第 6 句提到“这一刀要等四息”</span></div>
+            <div class="fitem"><b>星辉弹 · 消耗 12</b><span class="m">飞艇甲板第 2 句</span></div>
+            <div class="plabel" style="margin-top:14px"><span>变量</span><a>管理</a></div>
+            <div class="varrow"><span class="dot f"></span>柯尔信任<code>int · 0</code></div>
+            <div class="varrow"><span class="dot f"></span>艾琳好感<code>int · 0</code></div>
+            <div class="varrow"><span class="dot f"></span>星烬碎片<code>bool · false</code></div>
+            <div class="varrow"><span class="dot f"></span>飞艇燃料<code>int · 100</code></div>
+          </div>
+        </aside>
+      </div>
+      <div class="statusbar"><span>4 张表 · 12 行</span><span>公式 <b>3</b></span><span class="grow"></span><span style="color:var(--sev-e)">校验 <b style="color:var(--sev-e)">2</b> 个问题</span><span>自动保存开</span></div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 美术提示词 ───────────── -->
+<section id="assets">
+  <div class="sec-head"><span class="sec-num">13</span><div><h2>美术提示词</h2><p>画风锚点写在项目里，拼在每条提示词前面，保证整套美术风格一致。左边选实体，右边出提示词卡片，一键复制；生成完可以把成品图传回来做参考。</p></div></div>
+  <div class="ab-head"><span class="ab-name">美术提示词 · 星烬纪行</span><span class="ab-size">1440 × 660</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:660"><div class="artboard">
+    <div class="app" style="grid-template-rows:48px 1fr 28px">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="proj">星烬纪行<span class="chip">游戏脚本</span><svg class="ic sm"><use href="#i-chev-d"/></svg></span>
+        <span class="seg"><span>写作</span><span>实体</span><span>伏笔</span><span class="on">美术</span><span>设置</span></span>
+        <span class="grow"></span>
+        <span class="gsearch"><svg class="ic sm"><use href="#i-search"/></svg>搜索提示词<span class="kbd">⌘⇧F</span></span>
+        <button class="btn primary sm"><svg class="ic sm"><use href="#i-spark"/></svg>为选中的 4 个实体生成</button>
+        <span class="avatar">管</span>
+      </div>
+      <div class="assets">
+        <aside class="alist">
+          <div class="plabel"><span>实体 · 已选 4</span><a>清空</a></div>
+          <div class="aitem on"><span class="acheck"><svg class="ic" style="width:10px;height:10px;stroke-width:3"><use href="#i-check"/></svg></span><span class="dot c"></span>艾琳</div>
+          <div class="aitem on"><span class="acheck"><svg class="ic" style="width:10px;height:10px;stroke-width:3"><use href="#i-check"/></svg></span><span class="dot c"></span>柯尔</div>
+          <div class="aitem"><span class="acheck"></span><span class="dot c"></span>薇拉</div>
+          <div class="aitem on"><span class="acheck"><svg class="ic" style="width:10px;height:10px;stroke-width:3"><use href="#i-check"/></svg></span><span class="dot l"></span>飞艇甲板</div>
+          <div class="aitem on"><span class="acheck"><svg class="ic" style="width:10px;height:10px;stroke-width:3"><use href="#i-check"/></svg></span><span class="dot l"></span>星语塔</div>
+          <div class="aitem"><span class="acheck"></span><span class="dot i"></span>铜钥匙</div>
+          <div class="plabel" style="margin-top:14px"><span>资产类型</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="chip on">立绘</span><span class="chip on">头像</span><span class="chip">场景</span><span class="chip">道具</span><span class="chip">CG</span><span class="chip">图标</span></div>
+        </aside>
+        <section class="amain">
+          <div class="stylebar"><svg class="ic" style="color:var(--p-accent)"><use href="#i-sliders"/></svg><b>画风锚点</b><span class="sv">半写实厚涂，暖色侧光，低饱和，电影感构图，角色统一 7.5 头身</span><button class="btn sm">编辑</button></div>
+          <div class="pgrid2">
+            <div class="promptcard">
+              <div class="ph"><svg class="ic sm" style="color:var(--p-accent)"><use href="#i-image"/></svg><b>艾琳 · 半身立绘</b><span class="chip">立绘</span><span class="badge ok">就绪</span></div>
+              <div class="ptext">半写实厚涂，暖色侧光。年轻女性星语者，银白短发，琥珀色瞳孔，深蓝长袍缀星纹，手持骨杖，侧身回望，背景为飞艇甲板与云海，胸口以上构图。</div>
+              <div class="ptext en">semi-realistic painterly, warm side light, young woman star-speaker, short silver hair, amber eyes, dark blue robe with star embroidery, bone staff, looking back, airship deck and sea of clouds, bust shot</div>
+              <div class="pfoot"><span class="chip">3:4</span><span class="chip">半身</span><span class="chip">侧光</span><span class="sp"></span><button class="btn sm" data-copy><svg class="ic sm"><use href="#i-copy"/></svg>复制</button></div>
+            </div>
+            <div class="promptcard">
+              <div class="ph"><svg class="ic sm" style="color:var(--p-accent)"><use href="#i-image"/></svg><b>柯尔 · 全身立绘</b><span class="chip">立绘</span><span class="badge ok">就绪</span></div>
+              <div class="ptext">半写实厚涂，暖色侧光。中年男性佣兵，灰白胡茬，旧皮甲外披褪色军大衣，左手按剑柄，站姿放松，背景为浮岛集市的石板路，全身构图。</div>
+              <div class="ptext en">semi-realistic painterly, warm side light, middle-aged mercenary, grey stubble, worn leather armor under faded greatcoat, hand on sword hilt, relaxed stance, floating island market, full body</div>
+              <div class="pfoot"><span class="chip">2:3</span><span class="chip">全身</span><span class="chip">侧光</span><span class="sp"></span><button class="btn sm" data-copy><svg class="ic sm"><use href="#i-copy"/></svg>复制</button></div>
+            </div>
+            <div class="promptcard">
+              <div class="ph"><svg class="ic sm" style="color:var(--p-accent)"><use href="#i-image"/></svg><b>飞艇甲板 · 场景</b><span class="chip">场景</span><span class="badge run">草稿</span></div>
+              <div class="ptext">半写实厚涂，低饱和。夜晚的蒸汽飞艇甲板，木质甲板被风雪打湿，舷窗外是碎星带与云海，远处有一座浮岛灯塔，广角构图，无人物。</div>
+              <div class="ptext en">semi-realistic painterly, muted colors, night airship deck, wet wooden planks in snow wind, broken star belt and sea of clouds outside the railing, distant floating lighthouse, wide angle, no characters</div>
+              <div class="pfoot"><span class="chip">16:9</span><span class="chip">广角</span><span class="chip">夜景</span><span class="sp"></span><button class="btn sm" data-copy><svg class="ic sm"><use href="#i-copy"/></svg>复制</button></div>
+            </div>
+            <div class="promptcard">
+              <div class="ph"><svg class="ic sm" style="color:var(--p-accent)"><use href="#i-image"/></svg><b>星语塔 · 场景</b><span class="chip">场景</span><span class="badge ok">已生成</span></div>
+              <div class="ptext">半写实厚涂，低饱和。高耸的石塔内部，巨大的星盘缓慢转动，穹顶裂开露出夜空，光柱从裂口落下，仰视构图，无人物。</div>
+              <div class="ptext en">semi-realistic painterly, muted colors, interior of a tall stone tower, giant astrolabe slowly turning, cracked dome open to night sky, light shaft falling through, low angle, no characters</div>
+              <div class="pfoot"><span class="chip">16:9</span><span class="chip">仰视</span><span class="chip">夜景</span><span class="sp"></span><button class="btn sm" data-copy><svg class="ic sm"><use href="#i-copy"/></svg>复制</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="statusbar"><span>提示词 <b>4</b></span><span>就绪 <b>2</b> · 草稿 <b>1</b> · 已生成 <b>1</b></span><span class="grow"></span><span>不在应用内生成图片</span></div>
+    </div>
+  </div></div></div>
+</section>
+
+<!-- ───────────── 管理后台 ───────────── -->
+<section id="admin">
+  <div class="sec-head"><span class="sec-num">14</span><div><h2>管理后台</h2><p>只有管理员能进。管三件事：审批注册、维护模型档案和用途绑定、查看用量与审计。管理员看不到任何人的项目内容。</p></div></div>
+  <div class="ab-head"><span class="ab-name">管理后台 · 用户与模型</span><span class="ab-size">1440 × 760</span></div>
+  <div class="stage"><div class="ab-wrap" style="--w:1440;--h:760"><div class="artboard">
+    <div class="app" style="grid-template-rows:48px 1fr">
+      <div class="topbar">
+        <span class="brand"><svg class="logo"><use href="#i-logo"/></svg>bard</span>
+        <span class="crumb">管理后台</span>
+        <span class="grow"></span>
+        <span class="avatar">管</span>
+      </div>
+      <div class="admin">
+        <nav class="anav">
+          <a class="on"><svg class="ic"><use href="#i-users"/></svg>用户<span class="badge run">2 待审</span></a>
+          <a><svg class="ic"><use href="#i-key"/></svg>模型档案</a>
+          <a><svg class="ic"><use href="#i-hash"/></svg>用量</a>
+          <a><svg class="ic"><use href="#i-shield"/></svg>审计日志</a>
+        </nav>
+        <div class="acontent">
+          <h3>用户</h3>
+          <div class="sub">注册需要审核才能登录。密码只有本人知道，管理员只能重置。</div>
+          <table class="atable">
+            <thead><tr><th>用户名</th><th>显示名</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">admin</td><td>管理员</td><td><span class="badge ok">正常</span></td><td class="mono">2026-12-01 09:12</td><td><div class="acts"><button class="btn sm">重置密码</button></div></td></tr>
+              <tr><td class="mono">linwan</td><td>林晚</td><td><span class="badge ok">正常</span></td><td class="mono">2026-12-02 20:41</td><td><div class="acts"><button class="btn sm">重置密码</button><button class="btn sm danger">禁用</button></div></td></tr>
+              <tr><td class="mono">shenyan</td><td>沈砚</td><td><span class="badge run">待审核</span></td><td class="mono">2026-12-14 10:21</td><td><div class="acts"><button class="btn sm primary">通过</button><button class="btn sm danger">拒绝</button></div></td></tr>
+              <tr><td class="mono">qinjiu</td><td>秦九</td><td><span class="badge run">待审核</span></td><td class="mono">2026-12-14 13:05</td><td><div class="acts"><button class="btn sm primary">通过</button><button class="btn sm danger">拒绝</button></div></td></tr>
+              <tr><td class="mono">gu_huaizhou</td><td>顾怀舟</td><td><span class="badge err">已禁用</span></td><td class="mono">2026-12-03 11:30</td><td><div class="acts"><button class="btn sm">启用</button></div></td></tr>
+            </tbody>
+          </table>
+          <h3>模型档案</h3>
+          <div class="sub">OpenAI 兼容接口。密钥加密保存，保存后不再显示。</div>
+          <table class="atable" style="margin-bottom:14px">
+            <thead><tr><th>名称</th><th>接口地址</th><th>模型</th><th>能力</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr><td>便宜档</td><td class="mono">https://api.example.com/v1</td><td class="mono">model-a</td><td><span class="chip">流式</span> <span class="chip">JSON</span> <span class="chip">64k</span></td><td><span class="badge ok">启用</span></td></tr>
+              <tr><td>强档</td><td class="mono">https://api.example.org/v1</td><td class="mono">model-b</td><td><span class="chip">流式</span> <span class="chip">JSON Schema</span> <span class="chip">1M</span></td><td><span class="badge ok">启用</span></td></tr>
+              <tr><td>本地</td><td class="mono">http://host.docker.internal:11434/v1</td><td class="mono">model-c</td><td><span class="chip">流式</span> <span class="chip">32k</span></td><td><span class="badge ai">停用</span></td></tr>
+            </tbody>
+          </table>
+          <h3 style="font-size:14px">用途绑定</h3>
+          <div class="bindrow">
+            <div class="bind"><span>抽取</span><b>便宜档</b></div>
+            <div class="bind"><span>摘要</span><b>便宜档</b></div>
+            <div class="bind"><span>审稿</span><b>强档</b></div>
+            <div class="bind"><span>续写与改写</span><b>强档</b></div>
+            <div class="bind"><span>美术提示词</span><b>强档</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div></div>
+</section>
+
+<footer>
+  画板内的数据均为示例。界面字体 Outfit + Noto Sans SC，正文字体 Noto Serif SC，离线时回退到系统字体。<br>
+  未覆盖：设置页、版本历史与冲突对比、快照、卡片式大纲、分屏对照。这些沿用同一套令牌和组件，阶段 1 实现时补齐。
+</footer>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  var $$ = function(s,r){ return [].slice.call((r||document).querySelectorAll(s)); };
+
+  /* 画板等比缩放 */
+  function fit(){
+    $$('.stage').forEach(function(st){
+      var wrap = st.querySelector('.ab-wrap'); if(!wrap) return;
+      var w = parseFloat(getComputedStyle(wrap).getPropertyValue('--w')) || 1440;
+      var s = Math.max(0.5, Math.min(1, st.clientWidth / w));
+      st.style.setProperty('--s', s);
+      st.classList.toggle('scroll', w * s > st.clientWidth + 1);
+    });
+    placePins();
+  }
+  /* 标注点：容器类贴在右上角，正文类贴在左侧行首，不压文字 */
+  function placePins(){
+    $$('.pin[data-for]').forEach(function(p){
+      var el = document.getElementById(p.dataset.for); if(!el) return;
+      var ab = p.closest('.artboard'), r = el.getBoundingClientRect(), a = ab.getBoundingClientRect();
+      var s = parseFloat(getComputedStyle(ab.closest('.stage')).getPropertyValue('--s')) || 1;
+      var W = parseFloat(getComputedStyle(ab).getPropertyValue('--w')) || 1440;
+      var x, y;
+      if (p.dataset.side === 'gutter') {
+        var pr = el.closest('.prose').getBoundingClientRect();
+        x = (pr.left - a.left) / s - 30; y = (r.top - a.top) / s + 1;
+      } else {
+        x = (r.right - a.left) / s + 6; y = (r.top - a.top) / s - 12 + (parseFloat(p.dataset.dy) || 0);
+      }
+      p.style.left = Math.min(x, W - 26) + 'px';
+      p.style.top = Math.max(4, y) + 'px';
+    });
+  }
+  window.addEventListener('resize', fit);
+  fit();
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function(){ fit(); placePins(); }); }
+
+  /* 导航高亮 */
+  var links = $$('.subnav a');
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if (!e.isIntersecting) return;
+        links.forEach(function(a){ a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id); });
+      });
+    }, { rootMargin: '-25% 0px -65% 0px' });
+    links.forEach(function(a){ var s = document.querySelector(a.getAttribute('href')); if (s) io.observe(s); });
+  }
+
+  /* 小说工作台 */
+  var ENTS = {
+    linwan: {k:'c', name:'林晚', kind:'角色', alias:'晚晚', sum:'前记者。为查妹妹的案子回到雾港。', rows:[['身份','《雾港晨报》记者（已离职）'],['性格','执拗，嘴上克制'],['说话风格','短句，很少用感叹词'],['动机','查清妹妹坠海一案']]},
+    shenyan: {k:'c', name:'沈砚', kind:'角色', alias:'沈大夫', sum:'旧船坞的船医，左臂有旧伤。', rows:[['身份','船医，曾在潮生会做事'],['性格','寡言，护短'],['说话风格','慢，常以反问作答'],['秘密','欠顾怀舟一条命']]},
+    gu: {k:'c', name:'顾怀舟', kind:'角色', alias:'老顾', sum:'失踪的邮差，林晚的旧友。', rows:[['身份','雾港邮差'],['状态','第 8 章起失踪'],['关系','林晚的旧友']]},
+    bailu: {k:'l', name:'白鹭酒馆', kind:'地点', alias:'', sum:'码头边的二层木楼，潮生会的产业。', rows:[['所属','雾港码头'],['氛围','潮湿，烟味重'],['势力','潮生会']]},
+    dock: {k:'l', name:'旧船坞', kind:'地点', alias:'西船坞', sum:'停泊废船的船坞，沈砚的诊所所在。', rows:[['所属','雾港西侧'],['氛围','铁锈与柴油味']]},
+    matou: {k:'l', name:'码头', kind:'地点', alias:'', sum:'雾港的主码头。', rows:[['所属','雾港'],['氛围','渔火，潮声']]},
+    lighthouse: {k:'l', name:'灯塔', kind:'地点', alias:'', sum:'东岬的灯塔，灯从不熄灭。', rows:[['所属','雾港东岬'],['伏笔','第 1 章：灯从不熄灭']]},
+    key: {k:'i', name:'铜钥匙', kind:'物品', alias:'钥匙', sum:'顾怀舟交给林晚，刻着潮生会的徽记。', rows:[['归属','林晚'],['外观','巴掌大，齿痕磨平'],['伏笔','第 3 章埋设，来历未回收']]},
+    tide: {k:'f', name:'潮生会', kind:'势力', alias:'潮生帮', sum:'控制码头与航运的帮会。', rows:[['宗旨','掌控雾港的每一艘船'],['范围','旧船坞以东'],['头目','秦九']]}
+  };
+  var novel = document.getElementById('ab-novel');
+  if (novel) {
+    var app = novel.querySelector('.app'), card = novel.querySelector('.entcard');
+    $$('.ptab', novel).forEach(function(t){
+      t.addEventListener('click', function(){
+        $$('.ptab', novel).forEach(function(x){ x.classList.toggle('on', x === t); });
+        $$('.pane', novel).forEach(function(p){ p.classList.toggle('on', p.dataset.pane === t.dataset.tab); });
+      });
+    });
+    function showCard(el){
+      var d = ENTS[el.dataset.ent]; if (!d) return;
+      card.innerHTML = '<div class="eh"><span class="dot ' + d.k + '"></span><b>' + d.name + '</b><span class="chip">' + d.kind + '</span></div>' +
+        (d.alias ? '<div class="ea">别名：' + d.alias + '</div>' : '') +
+        '<div class="es">' + d.sum + '</div><dl>' + d.rows.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>' +
+        '<div class="ef">点击跳到设定</div>';
+      var r = el.getBoundingClientRect(), a = novel.getBoundingClientRect();
+      var s = parseFloat(getComputedStyle(novel.closest('.stage')).getPropertyValue('--s')) || 1;
+      var left = (r.left - a.left) / s - 30, top = (r.bottom - a.top) / s + 8;
+      left = Math.max(270, Math.min(left, 1440 - 312 - 290));
+      if (top + 240 > 860 - 30) top = (r.top - a.top) / s - 240;
+      card.style.left = left + 'px'; card.style.top = Math.max(54, top) + 'px';
+      card.classList.add('on');
+    }
+    $$('.ent[data-ent]', novel).forEach(function(el){
+      el.addEventListener('mouseenter', function(){ showCard(el); });
+      el.addEventListener('mouseleave', function(){ card.classList.remove('on'); });
+      el.addEventListener('click', function(e){ e.stopPropagation(); showCard(el); });
+    });
+    $$('.prose p', novel).forEach(function(p){
+      p.addEventListener('click', function(){
+        $$('.prose p', novel).forEach(function(x){ x.classList.remove('cur'); });
+        p.classList.add('cur');
+      });
+    });
+    var save = novel.querySelector('[data-save]'), saves = 0;
+    save.addEventListener('click', function(){
+      saves++; var t = '14:' + (32 + saves);
+      save.innerHTML = '<svg class="ic sm"><use href="#i-refresh"/></svg><span style="color:var(--sev-w)">保存中</span>';
+      setTimeout(function(){ save.innerHTML = '<svg class="ic sm"><use href="#i-check"/></svg><span>已保存 ' + t + '</span>'; }, 700);
+    });
+    $$('.tool[data-ab="ab-novel"]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var on = b.classList.toggle('on'), act = b.dataset.act;
+        if (act === 'ghost') { app.classList.toggle('show-ghost', on); setTimeout(placePins, 0); }
+        if (act === 'focus') app.classList.toggle('focus', on);
+        if (act === 'theme') app.classList.toggle('dark', on);
+      });
+    });
+    var ghostBtn = document.querySelector('.tool[data-act="ghost"]');
+    if (ghostBtn) ghostBtn.classList.add('on');
+  }
+
+  /* 剧情图 */
+  var NODES = [
+    {id:'a', title:'飞艇甲板', x:40,  y:170, start:true, lines:'台词 2 · 出口 3', preview:'艾琳：又回到这里了。'},
+    {id:'b', title:'浮岛集市', x:320, y:40,  lines:'台词 6 · 出口 2', preview:'集市人声鼎沸，柯尔认出了旧部的暗号。'},
+    {id:'c', title:'星语塔',   x:320, y:300, lines:'台词 4 · 出口 1', preview:'塔顶的星盘仍在转动。'},
+    {id:'d', title:'灯塔地下室', x:600, y:40,  err:true, lines:'台词 3 · 出口 0', preview:'潮湿的阶梯通向一扇铁门。'},
+    {id:'e', title:'结局 · 守望', x:600, y:170, end:true, lines:'台词 2 · 结局', preview:'艾琳留在甲板上，独自守望碎星带。'},
+    {id:'f', title:'结局 · 归途', x:600, y:300, end:true, lines:'台词 5 · 结局', preview:'两人带着碎片返航。'},
+    {id:'g', title:'废弃码头', x:320, y:440, dim:true, lines:'台词 1 · 出口 0', preview:'旧版遗留的场景。'}
+  ];
+  var EDGES = [['a','b','信任 ≥ 2'],['a','c','独自下船'],['a','e','留在甲板'],['b','d',''],['b','f','交出碎片'],['c','f','']];
+  var graph = document.getElementById('ab-graph');
+  if (graph) {
+    var cv = graph.querySelector('#g-canvas'), NW = 190, NH = 88, byId = {};
+    NODES.forEach(function(n){ byId[n.id] = n; });
+    var svg = '<svg class="edges" viewBox="0 0 872 606" preserveAspectRatio="none"><defs>' +
+      '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8b8e94" stroke="none"/></marker>' +
+      '<marker id="ah-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2f6f5e" stroke="none"/></marker></defs>';
+    EDGES.forEach(function(e){
+      var a = byId[e[0]], b = byId[e[1]];
+      var x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, dx = Math.max(40, (x2 - x1) / 2);
+      svg += '<path data-a="' + e[0] + '" data-b="' + e[1] + '" d="M' + x1 + ' ' + y1 + 'C' + (x1 + dx) + ' ' + y1 + ' ' + (x2 - dx) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '" marker-end="url(#ah)"/>';
+      if (e[2]) svg += '<text x="' + ((x1 + x2) / 2) + '" y="' + ((y1 + y2) / 2 - 8) + '" text-anchor="middle">' + e[2] + '</text>';
+    });
+    svg += '</svg>';
+    cv.insertAdjacentHTML('afterbegin', svg);
+    NODES.forEach(function(n){
+      var el = document.createElement('div');
+      el.className = 'node' + (n.err ? ' err' : '') + (n.dim ? ' dim' : '') + (n.start ? ' on' : '');
+      el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; el.dataset.id = n.id;
+      el.innerHTML = '<div class="nt"><svg class="ic sm"><use href="#i-' + (n.end ? 'flag' : 'file') + '"/></svg>' + n.title +
+        (n.start ? '<span class="chip on" style="padding:0 6px;font-size:11px">起点</span>' : '') +
+        (n.end ? '<span class="chip" style="padding:0 6px;font-size:11px">结局</span>' : '') +
+        (n.err ? '<span class="badge err">死路</span>' : '') + '</div><div class="np">' + n.preview + '</div>';
+      cv.appendChild(el);
+    });
+    var paths = $$('.edges path', cv), pv = graph.querySelector('#g-preview');
+    function hl(id){
+      paths.forEach(function(p){
+        var hit = p.dataset.a === id || p.dataset.b === id;
+        p.classList.toggle('hl', hit); p.classList.toggle('off', !!id && !hit);
+        p.setAttribute('marker-end', hit ? 'url(#ah-on)' : 'url(#ah)');
+      });
+    }
+    $$('.node', cv).forEach(function(el){
+      var n = byId[el.dataset.id];
+      el.addEventListener('mouseenter', function(){ hl(n.id); });
+      el.addEventListener('mouseleave', function(){ hl(''); });
+      el.addEventListener('click', function(){
+        $$('.node', cv).forEach(function(x){ x.classList.toggle('on', x === el); });
+        var out = EDGES.filter(function(e){ return e[0] === n.id; }).length;
+        pv.innerHTML = '<b>' + n.title + '</b><span class="m">' + (n.start ? '起点 · ' : '') + (n.end ? '结局 · ' : '') + n.lines + '</span><br>' + n.preview +
+          (n.err ? '<br><span style="color:var(--sev-e)">没有出口，也没有标为结局。</span>' : '') +
+          (n.dim ? '<br><span style="color:var(--sev-w)">没有任何出口指向它。</span>' : '') +
+          '<br><span class="m">出口 ' + out + ' 个</span>';
+      });
+    });
+  }
+
+  /* 行内改写 */
+  var assist = document.getElementById('ab-assist');
+  if (assist) {
+    var sug = assist.querySelector('#a-sug'), ins = assist.querySelector('#a-ins'), caret = assist.querySelector('#a-caret');
+    var state = assist.querySelector('#a-state'), para = assist.querySelector('#a-para'), sel = assist.querySelector('#a-sel');
+    var full = ins.textContent, timer = null;
+    function finish(){ state.textContent = 'AI 建议 · 润色 · 完成'; caret.style.display = 'none'; }
+    assist.querySelector('[data-run]').addEventListener('click', function(){
+      clearInterval(timer); sug.classList.add('on'); sel.classList.add('sel'); caret.style.display = 'inline-block';
+      ins.textContent = ''; state.textContent = 'AI 建议 · 润色 · 生成中';
+      var i = 0; timer = setInterval(function(){ i += 2; ins.textContent = full.slice(0, i); if (i >= full.length) { clearInterval(timer); finish(); } }, 40);
+    });
+    assist.querySelector('[data-accept]').addEventListener('click', function(){
+      clearInterval(timer); sug.classList.remove('on');
+      para.innerHTML = '“他欠<span class="ent f">潮生会</span>一条命。”' + full + '“也欠我一条。”';
+      state.textContent = 'AI 建议 · 润色 · 完成';
+    });
+    assist.querySelector('[data-reject]').addEventListener('click', function(){
+      clearInterval(timer); sug.classList.remove('on');
+    });
+  }
+
+  /* 伏笔看板 */
+  var board = document.getElementById('ab-board');
+  if (board) {
+    var recount = function(){
+      $$('.bcol', board).forEach(function(col){
+        var n = $$('.bcard', col).length, h = col.querySelector('.bcol-head span');
+        if (h) h.textContent = col.dataset.col === 'cand' ? 'AI 检出 ' + n : n;
+        var st = board.querySelector(col.dataset.col === 'cand' ? '.st-cand' : '.st-open');
+        if (st) st.textContent = n;
+      });
+    };
+    $$('[data-move]', board).forEach(function(b){
+      b.addEventListener('click', function(){
+        var card = b.closest('[data-card]'), col = board.querySelector('[data-col="' + b.dataset.move + '"]');
+        if (!card || !col) return;
+        col.appendChild(card); card.classList.add('flash');
+        var acts = card.querySelector('.acts'); if (acts) acts.remove();
+        var m = card.querySelector('.m'); if (m) m.textContent = b.dataset.move === 'open' ? '第 12 章埋设 · 刚确认' : '第 12 章 · 已放弃';
+        setTimeout(function(){ card.classList.remove('flash'); }, 1400);
+        recount();
+      });
+    });
+  }
+
+  /* 复制提示词 */
+  $$('[data-copy]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var c = b.closest('.promptcard'), t = c ? c.querySelector('.ptext').textContent : '';
+      var done = function(){ var o = b.innerHTML; b.textContent = '已复制'; setTimeout(function(){ b.innerHTML = o; }, 1200); };
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(done, done); } else { done(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

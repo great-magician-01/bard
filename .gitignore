@@ -1,0 +1,42 @@
+# ---- 环境变量与密钥 ----
+.env
+.env.*
+!.env.example
+
+# ---- 运行时数据（上传文件、日志）----
+/data/
+*.log
+
+# ---- Go 构建产物 ----
+/bard
+/server
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# ---- Node / 前端 ----
+node_modules/
+dist/
+dist-ssr/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- 编辑器与 IDE ----
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
+
+# ---- 操作系统 ----
+.DS_Store
+Thumbs.db
+Desktop.ini
