@@ -30,7 +30,8 @@ type openAIRequest struct {
 	MaxTokens     int            `json:"max_tokens,omitempty"`
 	Stream        bool           `json:"stream,omitempty"`
 	StreamOptions map[string]any `json:"stream_options,omitempty"`
-	ResponseFmt   map[string]any `json:"response_format,omitempty"`
+	Tools         []Tool         `json:"tools,omitempty"`
+	ToolChoice    any            `json:"tool_choice,omitempty"`
 }
 
 type openAIUsage struct {
@@ -41,7 +42,8 @@ type openAIUsage struct {
 type openAIResponse struct {
 	Choices []struct {
 		Message struct {
-			Content string `json:"content"`
+			Content   string     `json:"content"`
+			ToolCalls []ToolCall `json:"tool_calls"`
 		} `json:"message"`
 		Delta struct {
 			Content string `json:"content"`
@@ -60,24 +62,10 @@ func buildOpenAIRequest(req ChatRequest) openAIRequest {
 	body := openAIRequest{
 		Model: req.Model, Messages: req.Messages, Temperature: req.Temperature,
 		MaxTokens: req.MaxTokens, Stream: req.Stream,
+		Tools: req.Tools, ToolChoice: req.ToolChoice,
 	}
 	if req.Stream {
 		body.StreamOptions = map[string]any{"include_usage": true}
-	}
-	switch req.JSONMode {
-	case "json_object":
-		body.ResponseFmt = map[string]any{"type": "json_object"}
-	case "json_schema":
-		if req.JSONSchema != nil {
-			body.ResponseFmt = map[string]any{
-				"type": "json_schema",
-				"json_schema": map[string]any{
-					"name":   req.JSONSchema.Name,
-					"strict": true,
-					"schema": req.JSONSchema.Schema,
-				},
-			}
-		}
 	}
 	return body
 }
@@ -148,12 +136,13 @@ func (c *OpenAIClient) Chat(ctx context.Context, req ChatRequest) (*ChatResult, 
 	}
 	result := &ChatResult{
 		Content:      parsed.Choices[0].Message.Content,
+		ToolCalls:    parsed.Choices[0].Message.ToolCalls,
 		FinishReason: parsed.Choices[0].FinishReason,
 	}
 	if parsed.Usage != nil && (parsed.Usage.PromptTokens > 0 || parsed.Usage.CompletionTokens > 0) {
 		result.Usage = Usage{TokensIn: parsed.Usage.PromptTokens, TokensOut: parsed.Usage.CompletionTokens}
 	} else {
-		result.Usage = Usage{TokensIn: estimateMessages(req.Messages), TokensOut: EstimateTokens(result.Content), Estimated: true}
+		result.Usage = Usage{TokensIn: estimateMessages(req.Messages), TokensOut: EstimateTokens(result.Content) + estimateToolCalls(result.ToolCalls), Estimated: true}
 	}
 	return result, nil
 }

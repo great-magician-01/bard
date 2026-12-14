@@ -23,8 +23,8 @@ func arr(items map[string]any) map[string]any {
 }
 func anyObj() map[string]any { return map[string]any{"type": "object"} }
 
-// SchemaFor returns the JSON schema used for a named structured task.
-func SchemaFor(name string) *JSONSchema {
+// SchemaFor returns the structured output contract used for a named AI task.
+func SchemaFor(name string) *ToolSchema {
 	switch name {
 	case "extract":
 		entity := obj(map[string]any{
@@ -46,31 +46,47 @@ func SchemaFor(name string) *JSONSchema {
 		payoff := obj(map[string]any{
 			"foreshadow_id": str(), "block_id": str(), "quote": str(), "confidence": num(),
 		}, "foreshadow_id", "block_id", "quote", "confidence")
-		return &JSONSchema{Name: "extract", Schema: obj(map[string]any{
+		return &ToolSchema{Name: "extract", Description: "返回从正文中抽取的实体、提及、事实、关系与伏笔线索", Schema: obj(map[string]any{
 			"entities": arr(entity), "mentions": arr(mention), "facts": arr(fact), "relations": arr(relation),
 			"foreshadowing": obj(map[string]any{"setups": arr(setup), "payoffs": arr(payoff)}, "setups", "payoffs"),
 		}, "entities", "mentions", "facts", "relations", "foreshadowing")}
 	case "normalize":
 		decision := obj(map[string]any{"temp_id": str(), "match_entity_id": map[string]any{"type": []string{"string", "null"}}}, "temp_id", "match_entity_id")
-		return &JSONSchema{Name: "normalize", Schema: obj(map[string]any{"decisions": arr(decision)}, "decisions")}
+		return &ToolSchema{Name: "normalize", Description: "返回候选新实体是否与已有实体为同一实体的归一判断", Schema: obj(map[string]any{"decisions": arr(decision)}, "decisions")}
 	case "summary":
-		return &JSONSchema{Name: "summary", Schema: obj(map[string]any{"summary": str()}, "summary")}
+		return &ToolSchema{Name: "summary", Description: "返回章节或场景的核心事件、人物变化与关键线索摘要", Schema: obj(map[string]any{"summary": str()}, "summary")}
 	case "rollup_summary":
-		return &JSONSchema{Name: "rollup_summary", Schema: obj(map[string]any{"summary": str()}, "summary")}
+		return &ToolSchema{Name: "rollup_summary", Description: "返回一组章节摘要的总览摘要", Schema: obj(map[string]any{"summary": str()}, "summary")}
 	case "findings":
 		evidence := obj(map[string]any{"type": str(), "id": str(), "note": str()}, "type", "note")
 		finding := obj(map[string]any{
 			"category": str(), "severity": enum("info", "warn", "error"), "block_id": str(), "quote": str(),
 			"title": str(), "message": str(), "suggestion": str(), "evidence": arr(evidence),
 		}, "category", "severity", "block_id", "quote", "title", "message", "suggestion", "evidence")
-		return &JSONSchema{Name: "findings", Schema: obj(map[string]any{"findings": arr(finding)}, "findings")}
+		return &ToolSchema{Name: "findings", Description: "返回审稿发现的问题列表", Schema: obj(map[string]any{"findings": arr(finding)}, "findings")}
 	case "art_prompts":
 		params := obj(map[string]any{"aspect_ratio": str(), "composition": str(), "lighting": str()}, "aspect_ratio", "composition", "lighting")
 		p := obj(map[string]any{
 			"entity_id": str(), "title": str(), "prompt_zh": str(), "prompt_en": str(),
 			"negative_prompt": str(), "params": params,
 		}, "entity_id", "title", "prompt_zh", "prompt_en", "negative_prompt", "params")
-		return &JSONSchema{Name: "art_prompts", Schema: obj(map[string]any{"prompts": arr(p)}, "prompts")}
+		return &ToolSchema{Name: "art_prompts", Description: "返回每个实体的结构化美术提示词", Schema: obj(map[string]any{"prompts": arr(p)}, "prompts")}
 	}
 	return nil
+}
+
+// ToolFor returns the function tool definition for a named structured task.
+func ToolFor(name string) *Tool {
+	s := SchemaFor(name)
+	if s == nil {
+		return nil
+	}
+	return &Tool{
+		Type: "function",
+		Function: ToolFunction{
+			Name:        s.Name,
+			Description: s.Description,
+			Parameters:  s.Schema,
+		},
+	}
 }

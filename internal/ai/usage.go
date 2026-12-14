@@ -79,13 +79,13 @@ func (m *runMeter) flush() {
 	m.svc.recordUsage(ctx, m.requestedBy, m.projectID, m.purpose, m.profile, m.usage, m.jobID)
 }
 
-// completeJSON runs one structured completion under the configured per-call
-// timeout and returns the token usage of every attempt, including the failure
-// path, so callers can meter degraded and failed structured calls.
-func (s *Service) completeJSON(ctx context.Context, profile *entity.ModelProfile, apiKey string, req ChatRequest, schemaName string) (string, Usage, error) {
+// completeJSON runs one structured tool-call completion under the configured
+// per-call timeout and returns the token usage of every attempt, including the
+// failure path, so callers can meter failed and follow-up structured calls.
+func (s *Service) completeJSON(ctx context.Context, req ChatRequest, schemaName string) (string, Usage, error) {
 	callCtx, cancel := s.chatContext(ctx)
 	defer cancel()
-	res, obj, err := CompleteJSON(callCtx, s.provider, req, profile.Capabilities, schemaName)
+	res, obj, err := CompleteJSON(callCtx, s.provider, req, schemaName)
 	var usage Usage
 	if res != nil {
 		usage = res.Usage

@@ -315,7 +315,7 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 		}
 		return nil, 0, 0, profileID, pv, err
 	}
-	rawObj, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
+	rawObj, usage, cerr := s.completeJSON(ctx, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.1, MaxTokens: minInt(profile.Capabilities.MaxOutput, 4096),
@@ -416,7 +416,7 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 				"Existing":   strings.Join(existingLines, "\n"),
 			})
 			if nErr == nil {
-				nRaw, nUsage, callErr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
+				nRaw, nUsage, callErr := s.completeJSON(ctx, ChatRequest{
 					BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 					Messages:    []Message{{Role: "system", Content: nPrompt}, {Role: "user", Content: "请逐条判断候选新实体是否与已有实体是同一实体。"}},
 					Temperature: 0, MaxTokens: minInt(profile.Capabilities.MaxOutput, 1024),
@@ -900,7 +900,7 @@ func (s *Service) runSummarize(ctx context.Context, job entity.AIJob) (res any, 
 			return nil, 0, 0, profileID, pv, err
 		}
 	}
-	raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
+	raw, usage, cerr := s.completeJSON(ctx, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.2, MaxTokens: maxOut,
@@ -1062,7 +1062,7 @@ func (s *Service) runRollup(ctx context.Context, job entity.AIJob) (res any, tin
 			err = berr
 			return nil, tin, tout, profileID, pv, err
 		}
-		raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
+		raw, usage, cerr := s.completeJSON(ctx, ChatRequest{
 			BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 			Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: "章节摘要：\n" + target}},
 			Temperature: 0.2, MaxTokens: maxOut,
@@ -1296,7 +1296,7 @@ func (s *Service) runReview(ctx context.Context, job entity.AIJob) (res any, tin
 		}
 		return nil, 0, 0, profileID, pv, err
 	}
-	raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
+	raw, usage, cerr := s.completeJSON(ctx, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.2, MaxTokens: maxOut,
@@ -1466,7 +1466,7 @@ func (s *Service) runArtPrompts(ctx context.Context, job entity.AIJob) (res any,
 			return nil, 0, 0, profileID, pv, err
 		}
 	}
-	raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
+	raw, usage, cerr := s.completeJSON(ctx, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.4, MaxTokens: maxOut,

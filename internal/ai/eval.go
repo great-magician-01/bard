@@ -195,7 +195,7 @@ func runExtractEvalCase(ctx context.Context, provider Provider, profile *entity.
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.1, MaxTokens: minInt(caps.MaxOutput, 4096),
-	}, caps, "extract")
+	}, "extract")
 	if err != nil {
 		res := EvalCaseResult{Name: c.Name, Err: err}
 		if chatRes != nil {

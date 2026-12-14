@@ -358,7 +358,7 @@ choice
 
 **客户端**。统一接口 `Chat` / `ChatStream`，走 OpenAI 兼容协议（`/chat/completions`）。处理超时、重试、429 退避。流式用量优先取响应里的 `usage`，拿不到就用本地估算。
 
-**结构化输出三级降级**：`response_format: json_schema` → `json_object` → 提示词约束加解析修复。解析器容忍代码围栏和前后噪声，取最外层 JSON 对象。
+**结构化输出（工具调用）**：需要结构化结果的任务（抽取、归一、摘要、总览、审稿、美术提示词）统一通过 OpenAI 兼容 `tools` 提供对应的函数工具（`extract`、`normalize`、`summary`、`rollup_summary`、`findings`、`art_prompts`），模型通过工具调用参数返回结构化字段，不再要求模型在正文里输出 JSON。若模型未调用指定工具或参数不是合法 JSON 对象，会追加一轮对话（包含模型原回复与工具反馈）要求其调用工具后重试；所有尝试的 token 用量都会累计计量。
 
 **用量**。每次调用写 `usage_ledger`（用户、项目、用途、模型、输入输出 token、估算费用）。项目可设月度 token 上限，超限后 AI 功能停用并给出提示。
 

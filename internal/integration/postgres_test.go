@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"regexp"
 	"testing"
@@ -28,10 +29,19 @@ var schemaName = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 
 type extractProvider struct{}
 
-func (extractProvider) Chat(context.Context, aiservice.ChatRequest) (*aiservice.ChatResult, error) {
+func (extractProvider) Chat(_ context.Context, req aiservice.ChatRequest) (*aiservice.ChatResult, error) {
+	if len(req.Tools) != 1 || req.Tools[0].Function.Name != "extract" {
+		return nil, fmt.Errorf("unexpected extract tools: %+v", req.Tools)
+	}
 	return &aiservice.ChatResult{
-		Content: `{"entities":[],"mentions":[],"facts":[],"relations":[],"foreshadowing":{"setups":[],"payoffs":[]}}`,
-		Usage:   aiservice.Usage{TokensIn: 5, TokensOut: 7},
+		ToolCalls: []aiservice.ToolCall{{
+			ID: "call_1", Type: "function",
+			Function: aiservice.ToolCallFunction{
+				Name:      "extract",
+				Arguments: `{"entities":[],"mentions":[],"facts":[],"relations":[],"foreshadowing":{"setups":[],"payoffs":[]}}`,
+			},
+		}},
+		Usage: aiservice.Usage{TokensIn: 5, TokensOut: 7},
 	}, nil
 }
 

@@ -19,7 +19,15 @@ func EstimateTokens(s string) int {
 func estimateMessages(msgs []Message) int {
 	total := 0
 	for _, m := range msgs {
-		total += EstimateTokens(m.Content) + 4
+		total += EstimateTokens(m.Content) + estimateToolCalls(m.ToolCalls) + 4
+	}
+	return total
+}
+
+func estimateToolCalls(calls []ToolCall) int {
+	total := 0
+	for _, call := range calls {
+		total += EstimateTokens(call.Function.Name) + EstimateTokens(call.Function.Arguments)
 	}
 	return total
 }

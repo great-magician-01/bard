@@ -2,22 +2,77 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"time"
 )
 
-// Message is one chat message.
+// Message is one chat message. ToolCalls is set on assistant messages that
+// request tools; ToolCallID ties a tool result message back to its call.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Name       string     `json:"name,omitempty"`
 }
 
-// JSONSchema describes a response_format json_schema payload.
-type JSONSchema struct {
-	Name   string
-	Schema map[string]any
+// ToolSchema describes a structured task's output contract exposed to the
+// model as a function tool.
+type ToolSchema struct {
+	Name        string
+	Description string
+	Schema      map[string]any
+}
+
+// Tool is an OpenAI-compatible function tool definition.
+type Tool struct {
+	Type     string       `json:"type"`
+	Function ToolFunction `json:"function"`
+}
+
+// ToolFunction describes the callable function of a tool.
+type ToolFunction struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	Parameters  map[string]any `json:"parameters,omitempty"`
+}
+
+// ToolCall is one function call emitted by the model.
+type ToolCall struct {
+	ID       string           `json:"id,omitempty"`
+	Type     string           `json:"type,omitempty"`
+	Function ToolCallFunction `json:"function"`
+}
+
+// ToolCallFunction holds the called function name and its raw JSON arguments.
+type ToolCallFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// UnmarshalJSON accepts arguments as either the standard JSON-encoded string
+// or, defensively, an inline JSON object returned by some compatible servers.
+func (f *ToolCallFunction) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	f.Name = raw.Name
+	f.Arguments = ""
+	if len(raw.Arguments) == 0 || string(raw.Arguments) == "null" {
+		return nil
+	}
+	if raw.Arguments[0] == '"' {
+		return json.Unmarshal(raw.Arguments, &f.Arguments)
+	}
+	f.Arguments = string(raw.Arguments)
+	return nil
 }
 
 // ChatRequest is a provider-agnostic chat completion request. BaseURL and
@@ -29,10 +84,9 @@ type ChatRequest struct {
 	Messages    []Message
 	Temperature float64
 	MaxTokens   int
-	// JSONMode is "", "json_object" or "json_schema".
-	JSONMode   string
-	JSONSchema *JSONSchema
-	Stream     bool
+	Tools       []Tool
+	ToolChoice  any
+	Stream      bool
 }
 
 // Usage reports token usage; Estimated is true when the provider omitted it.
@@ -55,6 +109,7 @@ func (u Usage) Empty() bool { return u.TokensIn == 0 && u.TokensOut == 0 }
 // ChatResult is a completed chat response.
 type ChatResult struct {
 	Content      string
+	ToolCalls    []ToolCall
 	Usage        Usage
 	FinishReason string
 }

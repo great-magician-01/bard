@@ -13,41 +13,41 @@ import (
 	"github.com/great-magician-01/bard/internal/entity"
 )
 
-func TestCompleteJSONAccumulatesUsageAcrossModes(t *testing.T) {
-	fp := &fakeProvider{fn: func(req ChatRequest) (*ChatResult, error) {
-		switch req.JSONMode {
-		case "json_schema":
-			return &ChatResult{Content: "not json", Usage: Usage{TokensIn: 10, TokensOut: 5}}, nil
-		case "json_object":
-			return &ChatResult{Content: "still not json", Usage: Usage{TokensIn: 20, TokensOut: 7}}, nil
-		default:
-			return &ChatResult{Content: `{"ok":true}`, Usage: Usage{TokensIn: 30, TokensOut: 9}}, nil
+func TestCompleteJSONAccumulatesUsageAcrossToolTurns(t *testing.T) {
+	var fp *fakeProvider
+	fp = &fakeProvider{fn: func(req ChatRequest) (*ChatResult, error) {
+		if len(fp.reqs) == 1 {
+			return &ChatResult{Content: "not using a tool", Usage: Usage{TokensIn: 10, TokensOut: 5}}, nil
 		}
+		return &ChatResult{
+			ToolCalls: []ToolCall{{
+				ID: "call_2", Type: "function",
+				Function: ToolCallFunction{Name: "extract", Arguments: `{"ok":true}`},
+			}},
+			Usage: Usage{TokensIn: 20, TokensOut: 7},
+		}, nil
 	}}
-	res, raw, err := CompleteJSON(context.Background(), fp, ChatRequest{Model: "m"},
-		entity.Capabilities{JSONSchema: true}, "extract")
+	res, raw, err := CompleteJSON(context.Background(), fp, ChatRequest{Model: "m"}, "extract")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if raw != `{"ok":true}` {
 		t.Fatalf("raw = %q", raw)
 	}
-	if res.Usage.TokensIn != 60 || res.Usage.TokensOut != 21 {
-		t.Fatalf("usage = %d/%d, want 60/21", res.Usage.TokensIn, res.Usage.TokensOut)
+	if res.Usage.TokensIn != 30 || res.Usage.TokensOut != 12 {
+		t.Fatalf("usage = %d/%d, want 30/12", res.Usage.TokensIn, res.Usage.TokensOut)
 	}
 }
 
 func TestCompleteJSONReturnsUsageOnFailure(t *testing.T) {
-	fp := &fakeProvider{fn: func(req ChatRequest) (*ChatResult, error) {
-		switch req.JSONMode {
-		case "json_schema":
-			return &ChatResult{Content: "not json", Usage: Usage{TokensIn: 12, TokensOut: 3}}, nil
-		default:
-			return nil, &ProviderError{Status: 429, Message: "rate limited"}
+	var fp *fakeProvider
+	fp = &fakeProvider{fn: func(req ChatRequest) (*ChatResult, error) {
+		if len(fp.reqs) == 1 {
+			return &ChatResult{Content: "no tool", Usage: Usage{TokensIn: 12, TokensOut: 3}}, nil
 		}
+		return nil, &ProviderError{Status: 429, Message: "rate limited"}
 	}}
-	res, _, err := CompleteJSON(context.Background(), fp, ChatRequest{Model: "m"},
-		entity.Capabilities{JSONSchema: true}, "extract")
+	res, _, err := CompleteJSON(context.Background(), fp, ChatRequest{Model: "m"}, "extract")
 	if err == nil || !IsRetryable(err) {
 		t.Fatalf("expected retryable error, got %v", err)
 	}

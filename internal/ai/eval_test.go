@@ -17,7 +17,13 @@ func TestRunExtractEvalScoresHitsAndMisses(t *testing.T) {
 			`{"temp_id":"t2","kind":"location","name":"白鹭酒馆","aliases":[],"summary":"酒馆","attributes":{},"confidence":0.9}],` +
 			`"mentions":[],"facts":[{"temp_id":"t1","type":"state","content":"林晚持有顾怀舟给的铜钥匙","block_id":"","quote":"","confidence":0.8}],` +
 			`"relations":[],"foreshadowing":{"setups":[],"payoffs":[]}}`
-		return &ChatResult{Content: content, Usage: Usage{TokensIn: 120, TokensOut: 60}}, nil
+		return &ChatResult{
+			ToolCalls: []ToolCall{{
+				ID: "call_1", Type: "function",
+				Function: ToolCallFunction{Name: "extract", Arguments: content},
+			}},
+			Usage: Usage{TokensIn: 120, TokensOut: 60},
+		}, nil
 	}}
 	profile := &entity.ModelProfile{
 		Name: "测试档", Model: "mock", BaseURL: "http://example.invalid",
