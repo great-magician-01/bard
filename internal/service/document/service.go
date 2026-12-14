@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,6 +32,28 @@ type Service struct {
 	queue Enqueuer
 	bus   *events.Bus
 	log   *logger.Logger
+
+	// hookMu guards untrashHook, which the composition root installs so a
+	// restored subtree can refresh derived project data without this package
+	// importing the consumer.
+	hookMu      sync.RWMutex
+	untrashHook func(projectID uuid.UUID)
+}
+
+// SetUntrashedHook installs a callback invoked after a subtree is restored.
+func (s *Service) SetUntrashedHook(fn func(projectID uuid.UUID)) {
+	s.hookMu.Lock()
+	s.untrashHook = fn
+	s.hookMu.Unlock()
+}
+
+func (s *Service) publishUntrashed(projectID uuid.UUID) {
+	s.hookMu.RLock()
+	hook := s.untrashHook
+	s.hookMu.RUnlock()
+	if hook != nil {
+		hook(projectID)
+	}
 }
 
 // New builds the document service.
@@ -132,6 +155,11 @@ func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, in CreateInput)
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	// Serialize tree mutations before reading sibling sort keys so two
+	// concurrent creates cannot allocate the same key and path.
+	if err := lockProject(ctx, tx, in.ProjectID); err != nil {
+		return nil, err
+	}
 
 	parentPath := ""
 	if in.ParentID != nil {
@@ -180,6 +208,9 @@ func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, in CreateInput)
 		in.ProjectID, in.ParentID, in.Kind, title, sortKey, path, parsed.Content, parsed.Text, parsed.Hash, wordCount)
 	doc, err := scanDocument(row)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, entity.Conflict("tree_conflict", "目录结构已变化，请重试")
+		}
 		return nil, err
 	}
 	if err := rebuildDerived(ctx, tx, in.ProjectID, doc.ID, parsed, 0); err != nil {
@@ -301,57 +332,57 @@ func (s *Service) Save(ctx context.Context, ownerID, docID uuid.UUID, baseRev in
 	return result, nil
 }
 
-// PatchMeta updates title and merges meta keys.
-func (s *Service) PatchMeta(ctx context.Context, ownerID, docID uuid.UUID, title *string, metaPatch json.RawMessage) (*entity.Document, error) {
-	doc, err := s.Get(ctx, ownerID, docID)
-	if err != nil {
-		return nil, err
-	}
-	newTitle := doc.Title
+// PatchMeta updates title and merges meta keys in one statement, so two
+// concurrent patches of the same document cannot overwrite each other.
+func (s *Service) PatchMeta(ctx context.Context, ownerID, docID uuid.UUID, title *string, rawMeta json.RawMessage) (*entity.Document, error) {
+	var newTitle *string
 	if title != nil {
-		newTitle = strings.TrimSpace(*title)
-		if newTitle == "" || len([]rune(newTitle)) > 200 {
+		t := strings.TrimSpace(*title)
+		if t == "" || len([]rune(t)) > 200 {
 			return nil, entity.BadRequest("invalid_request", "标题不能为空且不超过 200 字")
 		}
+		newTitle = &t
 	}
-	merged := map[string]any{}
-	if len(doc.Meta) > 0 {
-		_ = json.Unmarshal(doc.Meta, &merged)
+	patch, err := parseMetaPatch(rawMeta)
+	if err != nil {
+		return nil, entity.BadRequest("invalid_request", "meta 必须是 JSON 对象")
 	}
-	if merged == nil {
-		merged = map[string]any{}
-	}
-	if len(metaPatch) > 0 && string(metaPatch) != "null" {
-		var incoming map[string]any
-		if err := json.Unmarshal(metaPatch, &incoming); err != nil {
-			return nil, entity.BadRequest("invalid_request", "meta 必须是 JSON 对象")
-		}
-		for k, v := range incoming {
-			if v == nil {
-				delete(merged, k)
-			} else {
-				merged[k] = v
-			}
-		}
-	}
-	raw, _ := json.Marshal(merged)
-	row := s.pool.QueryRow(ctx, `UPDATE documents SET title = $2, meta = $3, updated_at = now()
-		WHERE id = $1 AND deleted_at IS NULL RETURNING `+docColumns, docID, newTitle, raw)
+	row := s.pool.QueryRow(ctx, `UPDATE documents d SET
+			title = COALESCE($2::text, d.title),
+			meta = (d.meta || $3::jsonb) - $4::text[],
+			updated_at = now()
+		FROM projects p
+		WHERE d.id = $1 AND d.deleted_at IS NULL AND p.id = d.project_id
+			AND p.deleted_at IS NULL AND p.owner_id = $5
+		RETURNING `+prefixedDocColumns("d"),
+		docID, newTitle, patch.updates, patch.removed, ownerID)
 	updated, err := scanDocument(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, entity.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
-	_, _ = s.pool.Exec(ctx, `UPDATE projects SET updated_at = now() WHERE id = $1`, doc.ProjectID)
+	_, _ = s.pool.Exec(ctx, `UPDATE projects SET updated_at = now() WHERE id = $1`, updated.ProjectID)
 	return updated, nil
 }
 
 // Move reparents and/or reorders a document, updating subtree paths.
 func (s *Service) Move(ctx context.Context, ownerID, docID uuid.UUID, in MoveInput) (*entity.Document, error) {
+	// Resolve the project first so the project lock is always taken before any
+	// document row lock, which rules out lock-order deadlocks between moves.
+	projectID, err := s.ownedProjectOf(ctx, ownerID, docID)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockProject(ctx, tx, projectID); err != nil {
+		return nil, err
+	}
 	doc, projectKind, _, err := lockOwnedDocument(ctx, tx, ownerID, docID)
 	if err != nil {
 		return nil, err
@@ -374,7 +405,11 @@ func (s *Service) Move(ctx context.Context, ownerID, docID uuid.UUID, in MoveInp
 		if required == "" || parentKind != required {
 			return nil, entity.BadRequest("invalid_parent", "该文档类型不能放在此节点下")
 		}
-		if strings.HasPrefix(pPath, doc.Path+"!") {
+		descendant, err := isDescendant(ctx, tx, doc.ProjectID, docID, *in.ParentID)
+		if err != nil {
+			return nil, err
+		}
+		if descendant {
 			return nil, entity.BadRequest("invalid_parent", "不能把文档移动到自己的子节点下")
 		}
 		parentPath = pPath
@@ -443,16 +478,18 @@ func (s *Service) Move(ctx context.Context, ownerID, docID uuid.UUID, in MoveInp
 	}
 	newPath := parentPath + "!" + newKey
 
-	if _, err := tx.Exec(ctx, `UPDATE documents SET parent_id = $2, sort_key = $3, path = $4, updated_at = now() WHERE id = $1`,
-		docID, in.ParentID, newKey, newPath); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE documents SET parent_id = $2, sort_key = $3, updated_at = now() WHERE id = $1`,
+		docID, in.ParentID, newKey); err != nil {
+		if isUniqueViolation(err) {
+			return nil, entity.Conflict("tree_conflict", "目标位置已被占用，请重试")
+		}
 		return nil, err
 	}
-	if newPath != doc.Path {
-		if _, err := tx.Exec(ctx, `UPDATE documents SET path = $3 || substr(path, length($2) + 1)
-			WHERE project_id = $1 AND id <> $4 AND path LIKE $2 || '!%'`,
-			doc.ProjectID, doc.Path, newPath, docID); err != nil {
-			return nil, err
+	if err := refreshSubtreePaths(ctx, tx, doc.ProjectID, docID, newPath); err != nil {
+		if isUniqueViolation(err) {
+			return nil, entity.Conflict("tree_conflict", "目标位置已被占用，请重试")
 		}
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE projects SET updated_at = now() WHERE id = $1`, doc.ProjectID); err != nil {
 		return nil, err
@@ -470,46 +507,114 @@ func (s *Service) Move(ctx context.Context, ownerID, docID uuid.UUID, in MoveInp
 
 // Delete moves a document and its subtree into the trash.
 func (s *Service) Delete(ctx context.Context, ownerID, docID uuid.UUID) error {
-	doc, err := s.Get(ctx, ownerID, docID)
+	projectID, err := s.ownedProjectOf(ctx, ownerID, docID)
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE documents SET deleted_at = now(), updated_at = now()
-		WHERE project_id = $1 AND deleted_at IS NULL AND (id = $2 OR path LIKE $3)`,
-		doc.ProjectID, docID, doc.Path+"!%")
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	_, _ = s.pool.Exec(ctx, `UPDATE projects SET updated_at = now() WHERE id = $1`, doc.ProjectID)
-	return nil
+	defer tx.Rollback(ctx)
+	if err := lockProject(ctx, tx, projectID); err != nil {
+		return err
+	}
+	// Re-read under the lock: a concurrent delete or untrash may have won.
+	var live bool
+	err = tx.QueryRow(ctx, `SELECT deleted_at IS NULL FROM documents WHERE id = $1 AND project_id = $2`, docID, projectID).Scan(&live)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return entity.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !live {
+		return nil
+	}
+	if err := softDeleteSubtree(ctx, tx, projectID, docID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE projects SET updated_at = now() WHERE id = $1`, projectID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // Untrash restores a trashed document subtree when its parent is not trashed.
 func (s *Service) Untrash(ctx context.Context, ownerID, docID uuid.UUID) (*entity.Document, error) {
-	row := s.pool.QueryRow(ctx, `SELECT `+prefixedDocColumns("d")+`
-		FROM documents d JOIN projects p ON p.id = d.project_id
-		WHERE d.id = $1 AND d.deleted_at IS NOT NULL AND p.deleted_at IS NULL AND p.owner_id = $2`, docID, ownerID)
-	doc, err := scanDocument(row)
+	var projectID uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT d.project_id FROM documents d JOIN projects p ON p.id = d.project_id
+		WHERE d.id = $1 AND d.deleted_at IS NOT NULL AND p.deleted_at IS NULL AND p.owner_id = $2`, docID, ownerID).Scan(&projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, entity.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if err := lockProject(ctx, tx, projectID); err != nil {
+		return nil, err
+	}
+	doc, err := scanDocument(tx.QueryRow(ctx, `SELECT `+docColumns+` FROM documents
+		WHERE id = $1 AND project_id = $2 AND deleted_at IS NOT NULL FOR UPDATE`, docID, projectID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, entity.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	parentPath := ""
 	if doc.ParentID != nil {
 		var parentDeleted bool
-		if err := s.pool.QueryRow(ctx, `SELECT deleted_at IS NOT NULL FROM documents WHERE id = $1`, *doc.ParentID).Scan(&parentDeleted); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT deleted_at IS NOT NULL, path FROM documents WHERE id = $1 AND project_id = $2`,
+			*doc.ParentID, projectID).Scan(&parentDeleted, &parentPath); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, entity.BadRequest("invalid_parent", "父节点不存在")
+			}
 			return nil, err
 		}
 		if parentDeleted {
 			return nil, entity.BadRequest("invalid_state", "父节点仍在回收站中，请先恢复父节点")
 		}
 	}
-	if _, err := s.pool.Exec(ctx, `UPDATE documents SET deleted_at = NULL, updated_at = now()
-		WHERE project_id = $1 AND deleted_at IS NOT NULL AND (id = $2 OR path LIKE $3)`,
-		doc.ProjectID, docID, doc.Path+"!%"); err != nil {
+
+	// A sibling created while this subtree sat in the trash may own the stored
+	// key, and the subtree itself may contain duplicate keys (a child deleted
+	// before its parent can share a key with a newer sibling). Repair both
+	// deterministically while every row is still trashed.
+	rootKey, err := dedupeSubtreeSortKeys(ctx, tx, projectID, docID)
+	if err != nil {
 		return nil, err
 	}
+
+	// Rewrite the still-trashed subtree first: paths only enter the live unique
+	// index once deleted_at is cleared, so there is no collision window.
+	if err := rewriteSubtreePaths(ctx, tx, projectID, docID, parentPath+"!"+rootKey, false); err != nil {
+		if isUniqueViolation(err) {
+			return nil, entity.Conflict("tree_conflict", "恢复位置已被占用，请重试")
+		}
+		return nil, err
+	}
+	if err := restoreSubtree(ctx, tx, projectID, docID); err != nil {
+		if isUniqueViolation(err) {
+			return nil, entity.Conflict("tree_conflict", "恢复位置已被占用，请重试")
+		}
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE projects SET updated_at = now() WHERE id = $1`, projectID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	// A restored subtree can add scenes back to a script project; the hook lets
+	// the composition root refresh derived findings without coupling packages.
+	s.publishUntrashed(projectID)
 	return s.Get(ctx, ownerID, docID)
 }
 

@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"os"
 
@@ -46,12 +47,17 @@ type Deps struct {
 	Plot     *plotservice.Service
 	Review   *reviewservice.Service
 	AI       *aiservice.Service
+	// StreamContext bounds long-lived streaming handlers (SSE). It is canceled
+	// during shutdown so those handlers unblock, while ordinary requests keep
+	// the normal drain semantics. Nil disables the shutdown cancellation.
+	StreamContext context.Context
 }
 
 // Server owns the Gin engine and all HTTP handlers.
 type Server struct {
-	engine *gin.Engine
-	log    *logger.Logger
+	engine    *gin.Engine
+	log       *logger.Logger
+	streamCtx context.Context
 
 	auth     *authhandler.Handler
 	admin    *adminhandler.Handler
@@ -87,8 +93,12 @@ func New(deps Deps) *Server {
 		middleware.RequireClientHeader(),
 		middleware.ResolveUser(deps.Auth, deps.Logger),
 	)
+	streamCtx := deps.StreamContext
+	if streamCtx == nil {
+		streamCtx = context.Background()
+	}
 	s := &Server{
-		engine: engine, log: deps.Logger,
+		engine: engine, log: deps.Logger, streamCtx: streamCtx,
 		auth:     authhandler.New(deps.Auth, deps.Config, deps.Logger),
 		admin:    adminhandler.New(deps.Admin, deps.Auth, deps.Logger),
 		project:  projecthandler.New(deps.Project, deps.Document, deps.Entity, deps.Plot, deps.AI, deps.Bus, deps.Logger),

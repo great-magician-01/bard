@@ -11,8 +11,9 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-// Dist returns the embedded web/dist filesystem.
-func Dist() (fs.FS, bool) {
+// Dist returns the embedded web/dist filesystem. The optional argument is
+// used only by dev builds; production always serves the embedded bundle.
+func Dist(_ ...string) (fs.FS, bool) {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {
 		return nil, false

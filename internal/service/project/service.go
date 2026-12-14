@@ -76,8 +76,10 @@ const listQuery = `SELECT ` + projectColumns + `,
 		AND d.kind = CASE WHEN p.kind = 'game' THEN 'scene' ELSE 'chapter' END) AS units,
 	(SELECT COALESCE(SUM(word_count), 0) FROM documents d WHERE d.project_id = p.id AND d.deleted_at IS NULL
 		AND d.kind IN ('chapter','scene')) AS words,
-	(SELECT count(*) FROM ai_findings f WHERE f.project_id = p.id AND f.status = 'open') AS open_findings,
-	(SELECT count(*) FROM ai_findings f WHERE f.project_id = p.id AND f.status = 'open' AND f.source = 'rule') AS rule_findings,
+	(SELECT count(*) FROM ai_findings f JOIN documents d ON d.id = f.document_id
+		WHERE f.project_id = p.id AND f.status = 'open' AND d.deleted_at IS NULL) AS open_findings,
+	(SELECT count(*) FROM ai_findings f JOIN documents d ON d.id = f.document_id
+		WHERE f.project_id = p.id AND f.status = 'open' AND f.source = 'rule' AND d.deleted_at IS NULL) AS rule_findings,
 	COALESCE((SELECT pd.words FROM project_daily pd WHERE pd.project_id = p.id AND pd.day = $2::date), 0) AS today_words,
 	(SELECT count(*) FROM documents d WHERE d.project_id = p.id AND d.deleted_at IS NULL AND d.kind = 'scene'
 		AND COALESCE((d.meta->>'ending')::boolean, false)) AS endings
@@ -200,7 +202,15 @@ func (s *Service) UpdateSettings(ctx context.Context, id uuid.UUID, settings ent
 
 // Delete soft-deletes an owned project.
 func (s *Service) Delete(ctx context.Context, ownerID, id uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE projects SET deleted_at = now(), updated_at = now()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('bard-document-tree'), hashtext($1::text))`, id); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE projects SET deleted_at = now(), updated_at = now()
 		WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL`, id, ownerID)
 	if err != nil {
 		return err
@@ -208,7 +218,7 @@ func (s *Service) Delete(ctx context.Context, ownerID, id uuid.UUID) error {
 	if tag.RowsAffected() == 0 {
 		return entity.ErrNotFound
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 // Kind returns the project kind for an owned project.

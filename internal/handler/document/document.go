@@ -56,9 +56,9 @@ func (h *Handler) refreshRulesForDoc(ownerID uuid.UUID, docID uuid.UUID) {
 		return
 	}
 	if kind == entity.ProjectGame && (doc.Kind == entity.DocScene || doc.Kind == entity.DocPlot) {
-		if err := h.plot.Revalidate(ctx, doc.ProjectID); err != nil {
-			h.log.Warn("plot rules refresh failed", "error", err)
-		}
+		// Merge and debounce per project: a full revalidation runs in the
+		// background instead of on every save.
+		h.plot.ScheduleRevalidate(doc.ProjectID)
 	}
 }
 
@@ -208,9 +208,7 @@ func (h *Handler) Delete(c *gin.Context) {
 		return
 	}
 	if kind, kerr := h.projects.Kind(c.Request.Context(), user.ID, doc.ProjectID); kerr == nil && kind == entity.ProjectGame {
-		if rerr := h.plot.Revalidate(c.Request.Context(), doc.ProjectID); rerr != nil {
-			h.log.Warn("plot rules refresh failed", "error", rerr)
-		}
+		h.plot.ScheduleRevalidate(doc.ProjectID)
 	}
 	c.Status(http.StatusNoContent)
 }

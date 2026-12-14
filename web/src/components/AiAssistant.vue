@@ -38,21 +38,19 @@ async function send(text?: string) {
   const msg = messages[messages.length - 1]
   loading.value = true
   try {
-    if (entry.dirty) {
-      const ok = await ws.saveDoc(props.docId, { force: true })
-      if (!ok && entry.dirty) {
-        msg.role = 'err'
-        msg.text = '当前文档尚未保存成功，请先处理保存冲突或网络后再试。'
-        loading.value = false
-        return
-      }
+    const current = await ws.ensureAiReady(props.docId)
+    if (!current) {
+      msg.role = 'err'
+      msg.text = '当前文档尚未保存成功，请先处理保存冲突或网络后再试。'
+      loading.value = false
+      return
     }
     controller = new AbortController()
     await streamSSE(
       '/ai/assist',
       {
         document_id: props.docId,
-        base_rev: entry.baseRev,
+        base_rev: current.baseRev,
         kind: 'free',
         block_id: '',
         selection: '',

@@ -7,12 +7,17 @@ package web
 import (
 	"io/fs"
 	"os"
+	"strings"
 )
 
-// Dist returns web/dist from disk when it exists.
-func Dist() (fs.FS, bool) {
-	if info, err := os.Stat("web/dist"); err == nil && info.IsDir() {
-		return os.DirFS("web/dist"), true
+// Dist returns the configured frontend directory from disk when it exists.
+func Dist(webDist ...string) (fs.FS, bool) {
+	dir := "web/dist"
+	if len(webDist) > 0 && strings.TrimSpace(webDist[0]) != "" {
+		dir = webDist[0]
+	}
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		return os.DirFS(dir), true
 	}
 	return nil, false
 }

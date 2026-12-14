@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { api, ApiError } from '../api/client'
 import type { Doc, DocNode, Entity, Finding, Foreshadowing, KindSpec, PlotView, Project, TreeNode } from '../api/types'
 import { deleteDraft, getDraft, putDraft } from '../lib/drafts'
+import type { LocalDraft } from '../lib/drafts'
 import { countWords } from '../lib/words'
 import { docToText, docsEqual, normalizeDocJson } from '../lib/blocks'
 import { useUiStore } from './ui'
@@ -39,6 +40,7 @@ export interface OpenDoc {
   loaded: boolean
   editSeq: number
   draftRestored: boolean
+  draftPending: boolean
 }
 
 export interface ConflictInfo {
@@ -85,8 +87,11 @@ export const useWorkspaceStore = defineStore('workspace', {
     conflicts: {} as Record<string, ConflictInfo>,
     draftNotices: {} as Record<string, DraftNotice>,
     eventSource: null as EventSource | null,
+    resyncing: false,
     autosaveTimers: {} as Record<string, number>,
     draftTimers: {} as Record<string, number>,
+    savesInFlight: {} as Record<string, Promise<boolean>>,
+    failedNotices: {} as Record<string, number>,
     reloadSeq: 0,
     loaded: false,
     loading: false,
@@ -122,6 +127,7 @@ export const useWorkspaceStore = defineStore('workspace', {
           api.get<{ items: Entity[] }>('/projects/' + projectId + '/entities'),
           api.get<{ items: Foreshadowing[] }>('/projects/' + projectId + '/foreshadowing'),
         ])
+        if (this.projectId !== projectId) return
         this.project = projRes.project
         this.spec = specs.find((s) => s.kind === projRes.project.kind) || null
         this.tree = treeRes.items
@@ -132,25 +138,63 @@ export const useWorkspaceStore = defineStore('workspace', {
         this.connectEvents()
         if (projRes.project.kind === 'game') void this.refreshPlot()
       } catch (e: any) {
-        this.loadError = e?.message || '加载项目失败'
+        if (this.projectId === projectId) this.loadError = e?.message || '加载项目失败'
       } finally {
-        this.loading = false
+        if (this.projectId === projectId) this.loading = false
       }
     },
     disconnect() {
-      if (this.eventSource) {
-        this.eventSource.close()
-        this.eventSource = null
-      }
+      // Persist unsaved content before timers and the event stream are torn down.
+      this.flushDirtyDrafts()
+      this.disconnectEventsOnly()
       for (const k of Object.keys(this.autosaveTimers)) window.clearTimeout(this.autosaveTimers[k])
       for (const k of Object.keys(this.draftTimers)) window.clearTimeout(this.draftTimers[k])
       this.autosaveTimers = {}
       this.draftTimers = {}
     },
+    flushDirtyDrafts(): number {
+      let flushed = 0
+      for (const [docId, entry] of Object.entries(this.opens)) {
+        if (!entry || !entry.dirty || !entry.doc.content) continue
+        const content = JSON.parse(JSON.stringify(entry.doc.content)) as DocNode
+        void putDraft({ docId, baseRev: entry.baseRev, content, savedAt: Date.now() })
+        flushed++
+      }
+      return flushed
+    },
+    // Flush drafts when the page is hidden or unloaded; the returned function unregisters.
+    installDraftGuards(): () => void {
+      if (typeof window === 'undefined') return () => {}
+      const flush = () => {
+        this.flushDirtyDrafts()
+      }
+      const onVisibility = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') flush()
+      }
+      const onBeforeUnload = (event: BeforeUnloadEvent) => {
+        flush()
+        if (Object.values(this.opens).some((entry) => entry.dirty || entry.saving)) {
+          event.preventDefault()
+          event.returnValue = ''
+        }
+      }
+      window.addEventListener('beforeunload', onBeforeUnload)
+      window.addEventListener('pagehide', flush)
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+      return () => {
+        window.removeEventListener('beforeunload', onBeforeUnload)
+        window.removeEventListener('pagehide', flush)
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+      }
+    },
     connectEvents() {
       this.disconnectEventsOnly()
       if (typeof EventSource === 'undefined' || !this.projectId) return
       const es = new EventSource('/api/v1/projects/' + this.projectId + '/events')
+      es.onopen = () => {
+        // EventSource replays nothing after a reconnect, so re-pull the lists once connected.
+        void this.resyncAll()
+      }
       es.onmessage = (e) => {
         let ev: any
         try {
@@ -172,13 +216,13 @@ export const useWorkspaceStore = defineStore('workspace', {
       const ui = useUiStore()
       const type = ev?.type
       if (!type) return
-      if (type === 'analysis.completed' || type === 'analysis.failed' || type === 'summary.completed') {
+      if (type === 'analysis.completed' || type === 'analysis.failed' || type === 'analysis.cancelled' || type === 'summary.completed') {
         void this.refreshTree()
         void this.refreshEntities()
         void this.refreshForeshadowing()
         if (this.project?.kind === 'game') void this.refreshPlot()
         if (ev.document_id && this.tabs.includes(ev.document_id)) void this.refreshFindings(ev.document_id)
-        if (type === 'analysis.failed') ui.toast('AI 抽取失败：' + (ev.message || '请检查模型档案配置'), 'error', 5000)
+        if (type === 'analysis.failed') this.notifyFailure(ev, 'AI 抽取失败：' + (ev.message || '请检查模型档案配置'))
       } else if (type === 'entities.changed') {
         void this.refreshEntities()
       } else if (type === 'foreshadowing.changed') {
@@ -191,18 +235,64 @@ export const useWorkspaceStore = defineStore('workspace', {
         if (ev.document_id && this.tabs.includes(ev.document_id)) void this.refreshFindings(ev.document_id)
       }
     },
-    async refreshTree() {
+    notifyFailure(ev: any, text: string) {
+      const key = String(ev?.job_id || '') || String(ev?.document_id || '') + '@' + String(ev?.rev ?? '')
+      const now = Date.now()
+      for (const k of Object.keys(this.failedNotices)) {
+        if (now - this.failedNotices[k] > 60000) delete this.failedNotices[k]
+      }
+      if (this.failedNotices[key] && now - this.failedNotices[key] < 30000) return
+      this.failedNotices[key] = now
+      useUiStore().toast(text, 'error', 5000)
+    },
+    // Full re-pull after an SSE (re)connect: lists and per-tab findings, never the open buffers.
+    async resyncAll() {
+      const projectId = this.projectId
+      if (!projectId || this.resyncing) return
+      this.resyncing = true
       try {
-        const res = await api.get<{ items: TreeNode[] }>('/projects/' + this.projectId + '/tree')
+        await Promise.all([
+          this.refreshTree(),
+          this.refreshEntities(),
+          this.refreshForeshadowing(),
+          this.refreshPlot(),
+        ])
+        if (this.projectId !== projectId) return
+        const ids = new Set<string>(this.tabs)
+        if (this.splitId) ids.add(this.splitId)
+        for (const id of ids) void this.refreshFindings(id)
+      } finally {
+        this.resyncing = false
+      }
+    },
+    // Mirror server analysis state onto open buffers without touching their content.
+    syncOpenAnalysisState() {
+      for (const node of this.flatDocs) {
+        const entry = this.opens[node.id]
+        if (!entry) continue
+        entry.doc.analysis_state = node.analysis_state
+        entry.doc.analyzed_rev = node.analyzed_rev
+      }
+    },
+    async refreshTree() {
+      const projectId = this.projectId
+      if (!projectId) return
+      try {
+        const res = await api.get<{ items: TreeNode[] }>('/projects/' + projectId + '/tree')
+        if (this.projectId !== projectId) return
         this.tree = res.items
+        this.syncOpenAnalysisState()
         if (this.trashLoaded) void this.loadTrash()
       } catch {
         // keep current tree
       }
     },
     async loadTrash() {
+      const projectId = this.projectId
+      if (!projectId) return
       try {
-        const res = await api.get<{ items: TreeNode[] }>('/projects/' + this.projectId + '/tree?trash=1')
+        const res = await api.get<{ items: TreeNode[] }>('/projects/' + projectId + '/tree?trash=1')
+        if (this.projectId !== projectId) return
         this.trash = res.items
         this.trashLoaded = true
       } catch {
@@ -210,16 +300,22 @@ export const useWorkspaceStore = defineStore('workspace', {
       }
     },
     async refreshEntities() {
+      const projectId = this.projectId
+      if (!projectId) return
       try {
-        const res = await api.get<{ items: Entity[] }>('/projects/' + this.projectId + '/entities')
+        const res = await api.get<{ items: Entity[] }>('/projects/' + projectId + '/entities')
+        if (this.projectId !== projectId) return
         this.entities = res.items
       } catch {
         // ignore
       }
     },
     async refreshForeshadowing() {
+      const projectId = this.projectId
+      if (!projectId) return
       try {
-        const res = await api.get<{ items: Foreshadowing[] }>('/projects/' + this.projectId + '/foreshadowing')
+        const res = await api.get<{ items: Foreshadowing[] }>('/projects/' + projectId + '/foreshadowing')
+        if (this.projectId !== projectId) return
         this.foreshadowing = res.items
       } catch {
         // ignore
@@ -227,17 +323,22 @@ export const useWorkspaceStore = defineStore('workspace', {
     },
     async refreshFindings(docId: string) {
       if (!docId) return
+      const projectId = this.projectId
       try {
         const res = await api.get<{ items: Finding[] }>('/documents/' + docId + '/findings')
+        if (this.projectId !== projectId) return
         this.findings[docId] = res.items
       } catch {
         // ignore
       }
     },
     async refreshPlot() {
-      if (!this.projectId || this.project?.kind !== 'game') return
+      const projectId = this.projectId
+      if (!projectId || this.project?.kind !== 'game') return
       try {
-        this.plot = await api.get<PlotView>('/projects/' + this.projectId + '/plot')
+        const plot = await api.get<PlotView>('/projects/' + projectId + '/plot')
+        if (this.projectId !== projectId) return
+        this.plot = plot
       } catch {
         // ignore
       }
@@ -267,6 +368,43 @@ export const useWorkspaceStore = defineStore('workspace', {
       const text = docToText(content)
       return countWords(text, this.project ? this.project.settings.count_punctuation : true)
     },
+    // Applies a stored draft on top of a freshly loaded document. Both base-rev branches
+    // keep the draft as the editable buffer; an older base rev opens as a conflict.
+    applyLocalDraft(entry: OpenDoc, serverDoc: any, draft: LocalDraft | null) {
+      if (!draft || !draft.content) return
+      const docId = entry.doc.id
+      if (docsEqual(draft.content, entry.doc.content)) {
+        void deleteDraft(docId)
+        return
+      }
+      const draftContent = normalizeDocJson(draft.content)
+      entry.doc.content = draftContent
+      entry.doc.word_count = this.countText(draftContent)
+      entry.editSeq++
+      entry.draftRestored = true
+      this.draftNotices[docId] = {
+        docId,
+        savedAt: draft.savedAt,
+        baseRev: draft.baseRev,
+        serverRev: serverDoc.current_rev,
+        text: docToText(draftContent),
+      }
+      entry.dirty = true
+      if (draft.baseRev === serverDoc.current_rev) {
+        entry.saveState = 'dirty'
+        this.scheduleAutosave(docId)
+        return
+      }
+      entry.baseRev = draft.baseRev
+      entry.saveState = 'conflict'
+      this.conflicts[docId] = {
+        currentRev: serverDoc.current_rev,
+        serverRev: serverDoc.current_rev,
+        serverContent: normalizeDocJson(serverDoc.content),
+        serverText: docToText(serverDoc.content),
+        serverUpdatedAt: serverDoc.updated_at,
+      }
+    },
     async openDoc(docId: string, opts: { activate?: boolean; forceReload?: boolean } = {}): Promise<OpenDoc | null> {
       if (!this.tabs.includes(docId)) this.tabs.push(docId)
       if (opts.activate !== false) this.activeId = docId
@@ -285,56 +423,24 @@ export const useWorkspaceStore = defineStore('workspace', {
           loaded: true,
           editSeq: 0,
           draftRestored: false,
+          draftPending: true,
         }
         this.opens[docId] = entry
+        const live = this.opens[docId]
         if (!this.findings[docId]) void this.refreshFindings(docId)
         const draft = await getDraft(docId)
-        if (draft && draft.content) {
-          if (docsEqual(draft.content, doc.content)) {
-            void deleteDraft(docId)
-          } else {
-            const draftContent = normalizeDocJson(draft.content)
-            if (draft.baseRev === d.current_rev) {
-              entry.doc.content = draftContent
-              entry.doc.word_count = this.countText(draftContent)
-              entry.dirty = true
-              entry.editSeq++
-              entry.draftRestored = true
-              entry.saveState = 'dirty'
-              this.draftNotices[docId] = {
-                docId,
-                savedAt: draft.savedAt,
-                baseRev: draft.baseRev,
-                serverRev: d.current_rev,
-                text: docToText(draftContent),
-              }
-              this.scheduleAutosave(docId)
-            } else {
-              entry.doc.content = draftContent
-              entry.doc.word_count = this.countText(draftContent)
-              entry.baseRev = draft.baseRev
-              entry.dirty = true
-              entry.editSeq++
-              entry.draftRestored = true
-              entry.saveState = 'conflict'
-              this.conflicts[docId] = {
-                currentRev: d.current_rev,
-                serverRev: d.current_rev,
-                serverContent: doc.content || normalizeDocJson(null),
-                serverText: docToText(doc.content),
-                serverUpdatedAt: d.updated_at,
-              }
-              this.draftNotices[docId] = {
-                docId,
-                savedAt: draft.savedAt,
-                baseRev: draft.baseRev,
-                serverRev: d.current_rev,
-                text: docToText(draftContent),
-              }
-            }
+        if (this.opens[docId] === live) {
+          // Editors stay locked while draftPending is true, so the restored text can never
+          // be replaced by a document the editor mounted before the draft arrived.
+          try {
+            if (live.editSeq === 0) this.applyLocalDraft(live, d, draft)
+          } catch {
+            // A corrupt local draft must never block opening the server document.
+          } finally {
+            live.draftPending = false
           }
         }
-        return entry
+        return live
       } catch (e: any) {
         useUiStore().toast(e?.message || '打开文档失败', 'error')
         return null
@@ -380,8 +486,59 @@ export const useWorkspaceStore = defineStore('workspace', {
       docId: string,
       opts: { force?: boolean; contentOverride?: DocNode; baseRevOverride?: number } = {},
     ): Promise<boolean> {
+      if (!this.opens[docId]) return false
+      const pending = this.savesInFlight[docId]
+      if (pending) {
+        // A save is already running: share its result unless this call carries new content.
+        if (opts.contentOverride || opts.baseRevOverride !== undefined) await pending.catch(() => false)
+        else return pending
+      }
       const entry = this.opens[docId]
       if (!entry || entry.saving) return false
+      const run = this.performSave(docId, entry, opts)
+      this.savesInFlight[docId] = run
+      try {
+        return await run
+      } finally {
+        if (this.savesInFlight[docId] === run) delete this.savesInFlight[docId]
+      }
+    },
+    // Waits for (and retries once) in-flight saves until the buffer is clean again.
+    async ensureSaved(docId: string, attempts = 2): Promise<boolean> {
+      for (let i = 0; i < attempts; i++) {
+        const entry = this.opens[docId]
+        if (!entry) return false
+        const pending = this.savesInFlight[docId]
+        if (pending) await pending.catch(() => false)
+        const current = this.opens[docId]
+        if (!current) return false
+        if (current.saveState === 'conflict') return false
+        if (!current.dirty) return true
+        await this.saveDoc(docId, { force: true })
+        const after = this.opens[docId]
+        if (!after) return false
+        if (!after.dirty && !after.saving) return true
+      }
+      return false
+    },
+    // Shared AI preflight: wait for in-flight saves, then hand over only a clean entry
+    // (fresh baseRev) so assist/free calls cannot race the autosave into a 409.
+    async ensureAiReady(docId: string): Promise<OpenDoc | null> {
+      const entry = this.opens[docId]
+      if (!entry || entry.saveState === 'conflict') return null
+      if (entry.dirty || entry.saving) {
+        const ok = await this.ensureSaved(docId)
+        if (!ok) return null
+      }
+      const current = this.opens[docId]
+      if (!current || current.dirty || current.saving || current.saveState === 'conflict') return null
+      return current
+    },
+    async performSave(
+      docId: string,
+      entry: OpenDoc,
+      opts: { force?: boolean; contentOverride?: DocNode; baseRevOverride?: number },
+    ): Promise<boolean> {
       if (opts.contentOverride) {
         entry.doc.content = opts.contentOverride
         entry.doc.word_count = this.countText(opts.contentOverride)
@@ -502,15 +659,46 @@ export const useWorkspaceStore = defineStore('workspace', {
         if (ok) this.reloadSeq++
       }
     },
+    clearDocTimers(docId: string) {
+      this.clearAutosave(docId)
+      const draftTimer = this.draftTimers[docId]
+      if (draftTimer) window.clearTimeout(draftTimer)
+      delete this.draftTimers[docId]
+    },
     async closeTab(docId: string) {
       const entry = this.opens[docId]
-      if (entry && entry.dirty) {
-        const ok = await this.saveDoc(docId, { force: true })
-        if (!ok && entry.dirty) {
+      if (entry && (entry.dirty || entry.saving)) {
+        const seq = entry.editSeq
+        const ok = await this.ensureSaved(docId)
+        const after = this.opens[docId]
+        if (!after) return
+        if (after.saveState === 'conflict') {
+          useUiStore().toast('当前文档存在版本冲突，请先解决后再关闭', 'error')
+          return
+        }
+        if (after.dirty || after.saving) {
+          if (after.saveState === 'offline') {
+            useUiStore().toast('网络不可用，文档未保存，无法关闭（本地草稿已保留）', 'error')
+          } else if (after.saveState === 'error') {
+            useUiStore().toast('保存失败，文档未保存，无法关闭', 'error')
+          } else if (after.editSeq !== seq) {
+            useUiStore().toast('保存期间有新的输入，标签页保持打开', 'info')
+          } else {
+            useUiStore().toast('当前文档尚未保存成功，无法关闭', 'error')
+          }
+          return
+        }
+        // Input that arrived while the save was in flight keeps the tab open on purpose.
+        if (after.editSeq !== seq) {
+          useUiStore().toast('保存期间有新的输入，标签页保持打开', 'info')
+          return
+        }
+        if (!ok) {
           useUiStore().toast('当前文档尚未保存成功，无法关闭', 'error')
           return
         }
       }
+      this.clearDocTimers(docId)
       const idx = this.tabs.indexOf(docId)
       if (idx >= 0) this.tabs.splice(idx, 1)
       delete this.opens[docId]
@@ -526,6 +714,19 @@ export const useWorkspaceStore = defineStore('workspace', {
         this.activeId = next || ''
         if (this.activeId) void this.openDoc(this.activeId)
       }
+    },
+    // Clicking the inactive split pane focuses it by swapping the two panes, so the same
+    // document is never mounted twice (two editors would overwrite each other's buffer).
+    focusPane(docId: string) {
+      if (!docId || docId === this.activeId) return
+      if (this.splitOn && this.splitId && docId === this.splitId) {
+        const previous = this.activeId
+        this.activeId = docId
+        this.splitId = previous && previous !== docId ? previous : ''
+        if (!this.findings[docId]) void this.refreshFindings(docId)
+        return
+      }
+      this.setActive(docId)
     },
     setActive(docId: string) {
       this.activeId = docId
@@ -636,6 +837,7 @@ export const useWorkspaceStore = defineStore('workspace', {
     async deleteDoc(docId: string) {
       try {
         await api.del('/documents/' + docId)
+        this.clearDocTimers(docId)
         const idx = this.tabs.indexOf(docId)
         if (idx >= 0) this.tabs.splice(idx, 1)
         delete this.opens[docId]
@@ -669,18 +871,20 @@ export const useWorkspaceStore = defineStore('workspace', {
     async snapshot(docId: string, label: string): Promise<boolean> {
       const entry = this.opens[docId]
       if (!entry) return false
-      if (entry.dirty) {
-        const ok = await this.saveDoc(docId, { force: true })
-        if (!ok && entry.dirty) {
-          useUiStore().toast('请先解决保存冲突后再打快照', 'error')
+      if (entry.dirty || entry.saving) {
+        const ok = await this.ensureSaved(docId)
+        const after = this.opens[docId]
+        if (!after || !ok || after.dirty || after.saving) {
+          useUiStore().toast('当前文档仍有未保存的新内容，请先保存后再打快照', 'error')
           return false
         }
       }
       try {
+        const current = this.opens[docId] || entry
         const res = await api.post<any>('/documents/' + docId + '/snapshots', { label })
-        entry.baseRev = res.rev
-        entry.doc.current_rev = res.rev
-        entry.savedAt = res.updated_at
+        current.baseRev = res.rev
+        current.doc.current_rev = res.rev
+        current.savedAt = res.updated_at
         this.updateTreeNode(docId, (n) => {
           n.current_rev = res.rev
         })

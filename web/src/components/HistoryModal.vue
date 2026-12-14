@@ -79,9 +79,10 @@ async function restore(r: Revision) {
   confirmRestoreId.value = ''
   busy.value = true
   try {
-    if (entry.value?.dirty) {
-      const saved = await ws.saveDoc(props.docId, { force: true })
-      if (!saved && entry.value?.dirty) {
+    if (entry.value?.dirty || entry.value?.saving) {
+      const saved = await ws.ensureSaved(props.docId)
+      const current = ws.opens[props.docId]
+      if (!saved || !current || current.dirty || current.saving) {
         ui.toast('当前有未保存内容或冲突，请先处理后再恢复版本', 'error')
         busy.value = false
         return
@@ -89,7 +90,7 @@ async function restore(r: Revision) {
     }
     await api.post('/documents/' + props.docId + '/restore', {
       revision_id: r.id,
-      base_rev: entry.value?.baseRev,
+      base_rev: ws.opens[props.docId]?.baseRev,
     })
     await ws.openDoc(props.docId, { forceReload: true, activate: true })
     ws.reloadSeq++

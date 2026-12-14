@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,6 +36,16 @@ type Service struct {
 	timeout  time.Duration
 	log      *logger.Logger
 	store    *store
+
+	// semMu guards sems: one cancelable concurrency limiter per profile.
+	semMu sync.Mutex
+	sems  map[string]*semaphore
+
+	// hookMu guards entitiesHook, which the composition root installs so
+	// extraction results can refresh derived project data without this package
+	// importing the plot service.
+	hookMu       sync.RWMutex
+	entitiesHook func(projectID uuid.UUID)
 }
 
 // New builds the AI service.
@@ -52,12 +63,28 @@ func New(pool *pgxpool.Pool, queue *jobs.Queue, bus *events.Bus, review *reviews
 	}
 }
 
+// SetEntitiesChangedHook installs a callback invoked after every
+// entities.changed event this service publishes.
+func (s *Service) SetEntitiesChangedHook(fn func(projectID uuid.UUID)) {
+	s.hookMu.Lock()
+	s.entitiesHook = fn
+	s.hookMu.Unlock()
+}
+
 func (s *Service) publish(projectID uuid.UUID, ev events.Event) {
-	if s.bus == nil {
+	if s.bus != nil {
+		ev.ProjectID = projectID.String()
+		s.bus.Publish(projectID.String(), ev)
+	}
+	if ev.Type != "entities.changed" {
 		return
 	}
-	ev.ProjectID = projectID.String()
-	s.bus.Publish(projectID.String(), ev)
+	s.hookMu.RLock()
+	hook := s.entitiesHook
+	s.hookMu.RUnlock()
+	if hook != nil {
+		hook(projectID)
+	}
 }
 
 func (s *Service) chatContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -135,6 +162,8 @@ func (s *Service) checkQuota(ctx context.Context, projectID uuid.UUID, settings 
 	return nil
 }
 
+// recordUsage appends one row for every execution. A released or retried job
+// calls the provider again, so each execution must be included in the quota.
 func (s *Service) recordUsage(ctx context.Context, userID, projectID *uuid.UUID, purpose string, profile *entity.ModelProfile, usage Usage, jobID *uuid.UUID) {
 	if profile == nil {
 		return
@@ -270,6 +299,48 @@ func (s *Service) EnqueueArtPrompts(ctx context.Context, ownerID, projectID uuid
 		RequestedBy: &userID,
 		RunAfter:    &now,
 	})
+}
+
+// CancelJob cancels one queued job owned by ownerID. Canceling a queued
+// extraction also clears the document's queued analysis state and publishes
+// analysis.cancelled so clients stop waiting for results that will never come.
+func (s *Service) CancelJob(ctx context.Context, ownerID, jobID uuid.UUID) (*entity.AIJob, error) {
+	if s.queue == nil {
+		return nil, entity.BadRequest("ai_unavailable", "任务队列未启用")
+	}
+	var kind string
+	var projectID, documentID *uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT j.kind, j.project_id, j.document_id FROM ai_jobs j
+		JOIN projects p ON p.id = j.project_id
+		WHERE j.id = $1 AND p.owner_id = $2 AND p.deleted_at IS NULL`, jobID, ownerID).
+		Scan(&kind, &projectID, &documentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, entity.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	job, err := s.queue.Cancel(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	if kind != entity.JobExtract || documentID == nil || projectID == nil {
+		return job, nil
+	}
+	rev := 0
+	err = s.pool.QueryRow(ctx, `UPDATE documents SET analysis_state = 'idle'
+		WHERE id = $1 AND deleted_at IS NULL AND analysis_state = 'queued'
+		RETURNING current_rev`, *documentID).Scan(&rev)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if s.log != nil {
+			s.log.Warn("clear analysis state after cancel failed", "error", err, "document_id", documentID.String())
+		}
+	}
+	s.publish(*projectID, events.Event{
+		Type: "analysis.cancelled", DocumentID: documentID.String(), Rev: rev,
+		JobID: job.ID.String(), Status: entity.JobCanceled,
+	})
+	return job, nil
 }
 
 // ---- suggestions ----

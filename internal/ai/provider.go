@@ -42,6 +42,16 @@ type Usage struct {
 	Estimated bool
 }
 
+// Add accumulates other into u, keeping the estimated marker sticky.
+func (u *Usage) Add(other Usage) {
+	u.TokensIn += other.TokensIn
+	u.TokensOut += other.TokensOut
+	u.Estimated = u.Estimated || other.Estimated
+}
+
+// Empty reports whether no tokens were metered.
+func (u Usage) Empty() bool { return u.TokensIn == 0 && u.TokensOut == 0 }
+
 // ChatResult is a completed chat response.
 type ChatResult struct {
 	Content      string

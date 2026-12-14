@@ -341,24 +341,37 @@ async function startAssist(kind: string, instruction = '', voiceEntityId = '') {
   const entryNow = ws.opens[props.docId]
   const ed = editor.value
   if (!entryNow || !ed || assist.loading) return
-  if (!sel.text.trim()) {
+  const text = sel.text
+  if (!text.trim()) {
     ui.toast('请先选中要处理的文字', 'info')
     return
   }
+  // Capture the selection first: saving may let the editor selection move.
+  const target = { from: sel.from, to: sel.to, blockId: sel.blockId, text }
   sel.show = false
   slotReset()
+  assist.loading = true
+  const current = await ws.ensureAiReady(props.docId)
+  if (!editor.value) {
+    assist.loading = false
+    return
+  }
+  if (!current) {
+    assist.loading = false
+    ui.toast('当前文档尚未保存成功，请先处理保存冲突或网络后再试', 'error')
+    return
+  }
   assist.active = true
   assist.kind = kind
   assist.label = assistLabels[kind] || kind
-  assist.loading = true
   assist.text = ''
   assist.error = ''
   assist.stale = false
   assist.suggestionId = ''
   assist.model = ''
-  assist.from = sel.from
-  assist.to = sel.to
-  assist.original = sel.text
+  assist.from = target.from
+  assist.to = target.to
+  assist.original = target.text
   assist.controller = new AbortController()
   const controller = assist.controller
   try {
@@ -366,10 +379,10 @@ async function startAssist(kind: string, instruction = '', voiceEntityId = '') {
       '/ai/assist',
       {
         document_id: props.docId,
-        base_rev: entryNow.baseRev,
+        base_rev: current.baseRev,
         kind,
-        block_id: sel.blockId,
-        selection: sel.text,
+        block_id: target.blockId,
+        selection: target.text,
         instruction,
         voice_entity_id: voiceEntityId,
       },

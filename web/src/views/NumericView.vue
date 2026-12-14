@@ -19,6 +19,7 @@ const selectedId = ref('')
 const showVarForm = ref(false)
 const varForm = reactive({ name: '', type: 'int', default: '0', description: '' })
 const savingVar = ref(false)
+let uninstallDraftGuards: (() => void) | null = null
 
 const numericDocs = computed(() => flattenTree(ws.tree).filter((d) => d.kind === 'numeric'))
 const activeEntry = computed(() => (selectedId.value ? ws.opens[selectedId.value] || null : null))
@@ -78,6 +79,7 @@ watch(
 )
 
 onMounted(async () => {
+  uninstallDraftGuards = ws.installDraftGuards()
   await ws.initProject(projectId.value)
   if (ws.loadError) return
   const qdoc = typeof route.query.doc === 'string' ? route.query.doc : ''
@@ -88,6 +90,10 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => {
+  if (uninstallDraftGuards) {
+    uninstallDraftGuards()
+    uninstallDraftGuards = null
+  }
   ws.disconnect()
   ws.$reset()
 })
@@ -122,7 +128,8 @@ onBeforeUnmount(() => {
 
         <section class="panel" style="flex: 1; min-width: 0">
           <template v-if="selectedId && activeEntry">
-            <NumericEditor :key="'numv-' + selectedId + '-' + ws.reloadSeq" :doc-id="selectedId" />
+            <div v-if="activeEntry.draftPending" class="empty" style="padding: 60px">正在恢复本地草稿…</div>
+            <NumericEditor v-else :key="'numv-' + selectedId + '-' + ws.reloadSeq" :doc-id="selectedId" />
           </template>
           <div v-else class="empty" style="padding: 60px">选择左侧的数值设定，或新建一份数值设定开始编辑表格。</div>
         </section>

@@ -199,6 +199,38 @@ func (q *Queue) Release(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+// Recovery reports how many rows a startup recovery requeued.
+type Recovery struct {
+	Jobs      int64
+	Documents int64
+}
+
+// RecoverRunning requeues jobs left 'running' by a previous process (crash,
+// OOM kill or container restart) and re-opens the analysis state of documents
+// whose extraction was interrupted. The attempt counter is intentionally NOT
+// rolled back: a job that repeatedly crashes the process must still exhaust its
+// retry budget instead of looping forever. Graceful shutdown does not come
+// through here - it uses Release, which refunds the interrupted attempt.
+func (q *Queue) RecoverRunning(ctx context.Context) (Recovery, error) {
+	var out Recovery
+	tag, err := q.pool.Exec(ctx, `UPDATE ai_jobs SET status = 'queued', locked_by = NULL, started_at = NULL,
+			updated_at = now()
+		WHERE status = 'running'`)
+	if err != nil {
+		return out, err
+	}
+	out.Jobs = tag.RowsAffected()
+	tag, err = q.pool.Exec(ctx, `UPDATE documents SET analysis_state = 'queued', updated_at = now()
+		WHERE analysis_state = 'running' AND deleted_at IS NULL
+		  AND EXISTS (SELECT 1 FROM ai_jobs j
+			WHERE j.document_id = documents.id AND j.kind = 'extract' AND j.status = 'queued')`)
+	if err != nil {
+		return out, err
+	}
+	out.Documents = tag.RowsAffected()
+	return out, nil
+}
+
 // Get returns one job.
 func (q *Queue) Get(ctx context.Context, id uuid.UUID) (*entity.AIJob, error) {
 	row := q.pool.QueryRow(ctx, `SELECT `+jobColumns+` FROM ai_jobs WHERE id = $1`, id)

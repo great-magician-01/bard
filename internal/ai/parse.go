@@ -70,6 +70,11 @@ func ExtractJSONObject(raw string) (string, error) {
 
 // CompleteJSON requests structured JSON with three-level degradation:
 // json_schema -> json_object -> prompt-constrained plain completion.
+//
+// Usage is accumulated across every call that actually reached the provider,
+// including calls that were later discarded because the payload failed to
+// parse, so metering never loses degraded or failed attempts. On error the
+// returned result is non-nil and carries the usage accumulated so far.
 func CompleteJSON(ctx context.Context, provider Provider, req ChatRequest, caps entity.Capabilities, schemaName string) (*ChatResult, string, error) {
 	var modes []string
 	if caps.JSONSchema && schemaName != "" {
@@ -78,6 +83,8 @@ func CompleteJSON(ctx context.Context, provider Provider, req ChatRequest, caps 
 	modes = append(modes, "json_object", "plain")
 
 	var lastErr error
+	total := Usage{}
+	var lastRes *ChatResult
 	for _, mode := range modes {
 		r := req
 		r.JSONMode = mode
@@ -101,10 +108,15 @@ func CompleteJSON(ctx context.Context, provider Provider, req ChatRequest, caps 
 			if status == 400 || status == 404 || status == 422 || status == 415 {
 				continue // provider rejected this response_format; degrade
 			}
-			return nil, "", err
+			break
+		}
+		if res != nil {
+			total.Add(res.Usage)
+			lastRes = res
 		}
 		obj, perr := ExtractJSONObject(res.Content)
 		if perr == nil {
+			res.Usage = total
 			return res, obj, nil
 		}
 		lastErr = fmt.Errorf("parse model JSON: %w", perr)
@@ -112,5 +124,9 @@ func CompleteJSON(ctx context.Context, provider Provider, req ChatRequest, caps 
 	if lastErr == nil {
 		lastErr = errors.New("structured output failed")
 	}
-	return nil, "", lastErr
+	if lastRes == nil {
+		lastRes = &ChatResult{}
+	}
+	lastRes.Usage = total
+	return lastRes, "", lastErr
 }

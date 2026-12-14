@@ -29,6 +29,10 @@ import (
 	"github.com/great-magician-01/bard/internal/service/review"
 )
 
+// shutdownTimeout keeps graceful shutdown shorter than the container
+// stop_grace_period (30s in docker-compose.yml).
+const shutdownTimeout = 20 * time.Second
+
 // Run initializes the application and serves until a shutdown signal arrives.
 func Run() (retErr error) {
 	cfg, err := config.Load()
@@ -76,15 +80,29 @@ func Run() (retErr error) {
 	aiSvc := ai.New(pool, queue, bus, reviewSvc, ai.NewOpenAIClient(), cfg.AppSecret, cfg.AITimeout, log)
 	docSvc := document.New(pool, cfg.Location, queue, bus, log)
 
+	// Entity changes, whether typed by the user or extracted by the AI pipeline,
+	// invalidate script validation. The hook keeps both services free of a plot
+	// import and the scheduler drops non-script projects immediately.
+	entitySvc.SetEntitiesChangedHook(plotSvc.ScheduleRevalidate)
+	aiSvc.SetEntitiesChangedHook(plotSvc.ScheduleRevalidate)
+	docSvc.SetUntrashedHook(plotSvc.ScheduleRevalidate)
+
 	counts, err := database.Counts(startupCtx)
 	if err != nil {
 		return err
 	}
 
+	// workCtx bounds background workers and long-lived streams. It is canceled
+	// first on shutdown: workers release their jobs and SSE handlers unblock,
+	// while ordinary requests still drain through http.Server.Shutdown.
+	workCtx, stopWorkers := context.WithCancel(ctx)
+	defer stopWorkers()
+
 	deps := api.Deps{
 		Config: cfg, Logger: log, Pool: pool, Pinger: database, Bus: bus, Queue: queue,
 		Auth: authSvc, Admin: adminSvc, Project: projectSvc, Document: docSvc,
 		Entity: entitySvc, Plot: plotSvc, Review: reviewSvc, AI: aiSvc,
+		StreamContext: workCtx,
 	}
 	httpServer := &http.Server{
 		Handler:           api.New(deps).Handler(),
@@ -104,7 +122,14 @@ func Run() (retErr error) {
 		return err
 	}
 
-	workCtx, stopWorkers := context.WithCancel(ctx)
+	// Requeue anything a previous process left running before workers start,
+	// so a crash never strands jobs in 'running' forever.
+	if rec, rerr := queue.RecoverRunning(startupCtx); rerr != nil {
+		log.Error("recover interrupted ai jobs failed", "error", rerr)
+	} else if rec.Jobs > 0 || rec.Documents > 0 {
+		log.Info("recovered interrupted ai jobs", "jobs", rec.Jobs, "documents", rec.Documents)
+	}
+
 	var wg sync.WaitGroup
 	for i := 0; i < cfg.AIWorkers; i++ {
 		worker := jobs.NewWorker(queue, fmt.Sprintf("bard-worker-%d-%d", os.Getpid(), i+1), aiSvc.RunJob, bus, log)
@@ -135,11 +160,18 @@ func Run() (retErr error) {
 	case <-ctx.Done():
 	}
 
+	// Stop workers first: their jobs are released and the stream contexts are
+	// canceled so SSE handlers return, while ordinary requests keep draining.
 	stopWorkers()
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 15*time.Second)
+	httpServer.SetKeepAlivesEnabled(false)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancelShutdown()
-	if err := httpServer.Shutdown(shutdownCtx); err != nil && retErr == nil {
-		retErr = err
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		// Force-close whatever is still attached so the process can exit.
+		_ = httpServer.Close()
+		if retErr == nil {
+			retErr = err
+		}
 	}
 	wg.Wait()
 	return retErr

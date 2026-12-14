@@ -178,15 +178,15 @@ func (h *Handler) GetJob(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"job": mapper.Job(job)})
 }
 
+// CancelJob cancels a queued job. Canceling a queued extraction also clears
+// the document's analysis state and emits analysis.cancelled.
 func (h *Handler) CancelJob(c *gin.Context) {
 	id, ok := httputil.PathUUID(c, "id")
 	if !ok {
 		return
 	}
-	if !h.ownedJob(c, id) {
-		return
-	}
-	job, err := h.queue.Cancel(c.Request.Context(), id)
+	user := middleware.MustUser(c)
+	job, err := h.ai.CancelJob(c.Request.Context(), user.ID, id)
 	if err != nil {
 		httputil.Error(c, h.log, err)
 		return

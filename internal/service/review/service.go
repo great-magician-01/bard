@@ -43,6 +43,15 @@ func (s *Service) ReplaceFindings(ctx context.Context, projectID, documentID uui
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.ReplaceFindingsTx(ctx, tx, projectID, documentID, source, categories, baseRev, candidates, jobID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// ReplaceFindingsTx is ReplaceFindings on a caller-owned transaction, so a
+// project-wide revalidation commits every document as one unit.
+func (s *Service) ReplaceFindingsTx(ctx context.Context, tx pgx.Tx, projectID, documentID uuid.UUID, source string, categories []string, baseRev int, candidates []entity.FindingCandidate, jobID *uuid.UUID) error {
 	fingerprints := make([]string, 0, len(candidates))
 	for _, c := range candidates {
 		fp := Fingerprint(documentID, c.Category, c.BlockID, c.Title)
@@ -69,15 +78,29 @@ func (s *Service) ReplaceFindings(ctx context.Context, projectID, documentID uui
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 // RefreshNumericDocument validates one numeric document and stores its findings.
 func (s *Service) RefreshNumericDocument(ctx context.Context, projectID, documentID uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.RefreshNumericDocumentTx(ctx, tx, projectID, documentID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// RefreshNumericDocumentTx validates one numeric document inside the caller's
+// transaction.
+func (s *Service) RefreshNumericDocumentTx(ctx context.Context, tx pgx.Tx, projectID, documentID uuid.UUID) error {
 	var content []byte
 	var rev int
 	var kind string
-	err := s.pool.QueryRow(ctx, `SELECT content, current_rev, kind FROM documents
+	err := tx.QueryRow(ctx, `SELECT content, current_rev, kind FROM documents
 		WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL`, documentID, projectID).Scan(&content, &rev, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -89,12 +112,26 @@ func (s *Service) RefreshNumericDocument(ctx context.Context, projectID, documen
 		return nil
 	}
 	candidates := numeric.ValidateTables(numeric.ParseTables(json.RawMessage(content)))
-	return s.ReplaceFindings(ctx, projectID, documentID, entity.FindingSourceRule, []string{"numeric"}, rev, candidates, nil)
+	return s.ReplaceFindingsTx(ctx, tx, projectID, documentID, entity.FindingSourceRule, []string{"numeric"}, rev, candidates, nil)
 }
 
 // RefreshNumericProject validates every numeric document in a project.
 func (s *Service) RefreshNumericProject(ctx context.Context, projectID uuid.UUID) error {
-	rows, err := s.pool.Query(ctx, `SELECT id FROM documents WHERE project_id = $1 AND kind = 'numeric' AND deleted_at IS NULL`, projectID)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.RefreshNumericProjectTx(ctx, tx, projectID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// RefreshNumericProjectTx validates every numeric document inside the caller's
+// transaction.
+func (s *Service) RefreshNumericProjectTx(ctx context.Context, tx pgx.Tx, projectID uuid.UUID) error {
+	rows, err := tx.Query(ctx, `SELECT id FROM documents WHERE project_id = $1 AND kind = 'numeric' AND deleted_at IS NULL`, projectID)
 	if err != nil {
 		return err
 	}
@@ -112,7 +149,7 @@ func (s *Service) RefreshNumericProject(ctx context.Context, projectID uuid.UUID
 		return err
 	}
 	for _, id := range ids {
-		if err := s.RefreshNumericDocument(ctx, projectID, id); err != nil {
+		if err := s.RefreshNumericDocumentTx(ctx, tx, projectID, id); err != nil {
 			return err
 		}
 	}

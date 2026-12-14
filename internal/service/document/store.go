@@ -199,6 +199,11 @@ func rebuildDerived(ctx context.Context, tx pgx.Tx, projectID, docID uuid.UUID, 
 			(document_id, block_id, ord, type, text, speaker_entity_id, speaker_name, target_document_id, condition)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 			docID, b.BlockID, b.Ord, b.Type, b.Text, speaker, b.SpeakerName, target, cond); err != nil {
+			if isUniqueViolation(err) {
+				// ParseContent de-duplicates block ids; this only fires if a caller
+				// bypassed it, and a 400 is still better than a bare 500.
+				return entity.BadRequest("invalid_content", "文档中存在重复的块 ID")
+			}
 			return err
 		}
 	}

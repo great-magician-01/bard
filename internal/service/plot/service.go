@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,14 +19,26 @@ import (
 
 // Service loads plot graphs and stores rule findings.
 type Service struct {
-	pool   *pgxpool.Pool
-	review *reviewservice.Service
-	log    *logger.Logger
+	pool      *pgxpool.Pool
+	review    *reviewservice.Service
+	log       *logger.Logger
+	scheduler *validationScheduler
 }
 
 // New builds the plot service.
 func New(pool *pgxpool.Pool, review *reviewservice.Service, log *logger.Logger) *Service {
-	return &Service{pool: pool, review: review, log: log}
+	s := &Service{pool: pool, review: review, log: log}
+	s.scheduler = newValidationScheduler(revalidateDebounce, revalidateTimeout, s.Revalidate, func(err error) {
+		if log != nil {
+			log.Warn("plot revalidation failed", "error", err)
+		}
+	})
+	return s
+}
+
+// querier is the read surface shared by the pool and a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
 // PlotNode is one scene card on the graph.
@@ -107,9 +120,9 @@ type sceneRow struct {
 	preview string
 }
 
-func (s *Service) loadInput(ctx context.Context, projectID uuid.UUID) (Input, []sceneRow, error) {
+func (s *Service) loadInput(ctx context.Context, q querier, projectID uuid.UUID) (Input, []sceneRow, error) {
 	var in Input
-	rows, err := s.pool.Query(ctx, `SELECT id, title, path, meta, current_rev FROM documents
+	rows, err := q.Query(ctx, `SELECT id, title, path, meta, current_rev FROM documents
 		WHERE project_id = $1 AND kind = 'scene' AND deleted_at IS NULL ORDER BY path COLLATE "C"`, projectID)
 	if err != nil {
 		return in, nil, err
@@ -145,7 +158,7 @@ func (s *Service) loadInput(ctx context.Context, projectID uuid.UUID) (Input, []
 		return in, sceneRows, nil
 	}
 
-	bRows, err := s.pool.Query(ctx, `SELECT b.document_id, b.block_id, b.ord, b.type, b.text, b.speaker_name,
+	bRows, err := q.Query(ctx, `SELECT b.document_id, b.block_id, b.ord, b.type, b.text, b.speaker_name,
 			b.speaker_entity_id, b.target_document_id, COALESCE(b.condition, '')
 		FROM document_blocks b JOIN documents d ON d.id = b.document_id
 		WHERE d.project_id = $1 AND d.deleted_at IS NULL AND d.kind = 'scene'
@@ -196,7 +209,7 @@ func (s *Service) loadInput(ctx context.Context, projectID uuid.UUID) (Input, []
 		return in, nil, err
 	}
 
-	cRows, err := s.pool.Query(ctx, `SELECT name, aliases FROM entities
+	cRows, err := q.Query(ctx, `SELECT name, aliases FROM entities
 		WHERE project_id = $1 AND kind = 'character' AND status IN ('pending','active')`, projectID)
 	if err != nil {
 		return in, nil, err
@@ -216,7 +229,7 @@ func (s *Service) loadInput(ctx context.Context, projectID uuid.UUID) (Input, []
 		return in, nil, err
 	}
 
-	vRows, err := s.pool.Query(ctx, `SELECT name, attributes FROM entities
+	vRows, err := q.Query(ctx, `SELECT name, attributes FROM entities
 		WHERE project_id = $1 AND kind = 'variable' AND status IN ('pending','active') ORDER BY lower(name)`, projectID)
 	if err != nil {
 		return in, nil, err
@@ -255,10 +268,57 @@ func (s *Service) ownedGameProject(ctx context.Context, ownerID, projectID uuid.
 	return nil
 }
 
+// plotRevalidateLock namespaces the advisory lock that serializes rule
+// revalidation. It is deliberately separate from the document tree lock so a
+// long validation never blocks Create/Move/Delete.
+const plotRevalidateLock = "bard-plot-revalidate"
+
 // Revalidate runs static validation for every scene and numeric sheet and
-// stores the rule findings. It is called on save and by the validate endpoint.
+// stores the rule findings in one REPEATABLE READ transaction, so every read
+// sees the same snapshot and a failure halfway cannot leave a project with
+// only part of its findings refreshed. Validation is serialized per project by
+// its own advisory lock; it never takes the document tree lock. Projects that
+// are not game scripts are ignored.
 func (s *Service) Revalidate(ctx context.Context, projectID uuid.UUID) error {
-	in, sceneRows, err := s.loadInput(ctx, projectID)
+	// The lock is session scoped and taken on the connection that also runs the
+	// transaction: unlike pg_advisory_xact_lock it is acquired before the
+	// snapshot, so a run always sees what the previous run committed, and it
+	// cannot deadlock against a writer holding the tree lock.
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtext($1::text), hashtext($2::text))`,
+		plotRevalidateLock, projectID); err != nil {
+		return err
+	}
+	defer func() {
+		// Unlock with a detached context so a canceled request cannot leak the
+		// session lock back into the pool.
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(unlockCtx, `SELECT pg_advisory_unlock(hashtext($1::text), hashtext($2::text))`,
+			plotRevalidateLock, projectID)
+	}()
+
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var kind string
+	err = tx.QueryRow(ctx, `SELECT kind FROM projects WHERE id = $1 AND deleted_at IS NULL`, projectID).Scan(&kind)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return entity.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if kind != entity.ProjectGame {
+		return nil
+	}
+	in, sceneRows, err := s.loadInput(ctx, tx, projectID)
 	if err != nil {
 		return err
 	}
@@ -272,22 +332,24 @@ func (s *Service) Revalidate(ctx context.Context, projectID uuid.UUID) error {
 	}
 	categories := []string{"branch", "variable", "speaker"}
 	for _, sr := range sceneRows {
-		if err := s.review.ReplaceFindings(ctx, projectID, sr.id, entity.FindingSourceRule, categories, sr.rev, grouped[sr.id], nil); err != nil {
+		if err := s.review.ReplaceFindingsTx(ctx, tx, projectID, sr.id, entity.FindingSourceRule, categories, sr.rev, grouped[sr.id], nil); err != nil {
 			return err
 		}
 	}
-	return s.review.RefreshNumericProject(ctx, projectID)
+	if err := s.review.RefreshNumericProjectTx(ctx, tx, projectID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // GetPlot returns the derived graph, variables, validation findings and stats.
+// Reading never writes: findings are refreshed by ScheduleRevalidate after a
+// save and synchronously by the manual validate endpoint.
 func (s *Service) GetPlot(ctx context.Context, ownerID, projectID uuid.UUID) (*PlotView, error) {
 	if err := s.ownedGameProject(ctx, ownerID, projectID); err != nil {
 		return nil, err
 	}
-	if err := s.Revalidate(ctx, projectID); err != nil {
-		return nil, err
-	}
-	in, sceneRows, err := s.loadInput(ctx, projectID)
+	in, sceneRows, err := s.loadInput(ctx, s.pool, projectID)
 	if err != nil {
 		return nil, err
 	}

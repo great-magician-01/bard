@@ -46,7 +46,9 @@ func (s *Server) routes() {
 	authed.GET("/projects/:id/plot", s.project.Plot)
 	authed.POST("/projects/:id/plot/validate", s.project.ValidatePlot)
 	authed.GET("/projects/:id/usage", s.project.Usage)
-	authed.GET("/projects/:id/events", s.project.Events)
+	// Long-lived streams are tied to the shutdown context so they cannot block
+	// graceful shutdown; everything else drains through http.Server.Shutdown.
+	authed.GET("/projects/:id/events", middleware.StreamContext(s.streamCtx), s.project.Events)
 	authed.GET("/projects/:id/asset-prompts", s.ai.ListAssetPrompts)
 	authed.POST("/projects/:id/uploads", middleware.LimitBody(uploadMaxBytes), s.system.Upload)
 	authed.GET("/uploads/:project_id/:name", s.system.ServeUpload)
@@ -76,7 +78,7 @@ func (s *Server) routes() {
 	authed.PATCH("/findings/:id", s.document.PatchFinding)
 	authed.PATCH("/suggestions/:id", s.document.PatchSuggestion)
 
-	authed.POST("/ai/assist", s.ai.Assist)
+	authed.POST("/ai/assist", middleware.StreamContext(s.streamCtx), s.ai.Assist)
 	authed.POST("/ai/review", s.ai.Review)
 	authed.POST("/ai/art-prompts", s.ai.ArtPrompts)
 	authed.GET("/jobs/:id", s.ai.GetJob)

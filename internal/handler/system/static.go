@@ -59,7 +59,7 @@ func (h *Handler) NoRoute(c *gin.Context) {
 			return
 		}
 	}
-	dist, ok := web.Dist()
+	dist, ok := web.Dist(h.cfg.WebDist)
 	if !ok {
 		httputil.Fail(c, http.StatusNotFound, "not_found", "前端资源未构建，请先在 web/ 执行 npm run build")
 		return

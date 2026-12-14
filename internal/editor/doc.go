@@ -111,13 +111,14 @@ func ParseContent(raw []byte) (*Parsed, error) {
 	}
 
 	blocks := make([]Block, 0, len(root.Content))
+	seenIDs := make(map[string]bool, len(root.Content))
 	ord := 0
 	var lines []string
 	for _, n := range root.Content {
 		if n == nil || n.Type == "" {
 			continue
 		}
-		ensureBlockID(n)
+		ensureBlockID(n, seenIDs)
 		switch n.Type {
 		case TypeChoice:
 			blocks = append(blocks, Block{BlockID: blockID(n), Ord: ord, Type: TypeChoice})
@@ -126,7 +127,6 @@ func ParseContent(raw []byte) (*Parsed, error) {
 				if opt == nil {
 					continue
 				}
-				ensureBlockID(opt)
 				text := strings.TrimSpace(nodeText(opt))
 				target := attrString(opt.Attrs, "target_document_id")
 				if target == "" {
@@ -244,17 +244,30 @@ func EnsureBlockIDs(raw []byte) (json.RawMessage, error) {
 	return parsed.Content, nil
 }
 
-func ensureBlockID(n *docNode) {
+// ensureBlockID assigns a stable block id and makes ids unique inside the
+// document, so copy-pasted blocks can never collide on the derived
+// document_blocks primary key. seen carries the ids already claimed by this
+// document.
+func ensureBlockID(n *docNode, seen map[string]bool) {
 	if n.Attrs == nil {
 		n.Attrs = map[string]any{}
 	}
-	if v, ok := n.Attrs["block_id"].(string); !ok || strings.TrimSpace(v) == "" {
-		n.Attrs["block_id"] = NewBlockID()
+	id, _ := n.Attrs["block_id"].(string)
+	id = strings.TrimSpace(id)
+	if id == "" || seen[id] {
+		for {
+			id = NewBlockID()
+			if !seen[id] {
+				break
+			}
+		}
 	}
+	n.Attrs["block_id"] = id
+	seen[id] = true
 	if n.Type == TypeChoice {
 		for _, opt := range n.Content {
 			if opt != nil {
-				ensureBlockID(opt)
+				ensureBlockID(opt, seen)
 			}
 		}
 	}

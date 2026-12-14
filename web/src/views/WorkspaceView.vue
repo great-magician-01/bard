@@ -24,6 +24,7 @@ const ui = useUiStore()
 const auth = useAuthStore()
 
 let bootedFor = ''
+let uninstallDraftGuards: (() => void) | null = null
 const menuOpen = ref(false)
 const historyOpen = ref(false)
 const snapshotOpen = ref(false)
@@ -126,7 +127,7 @@ function onKeydown(e: KeyboardEvent) {
   }
   if (mod && !e.shiftKey && key === 's') {
     e.preventDefault()
-    if (ws.activeId) void ws.saveDoc(ws.activeId, { force: true })
+    if (ws.activeId) void ws.ensureSaved(ws.activeId)
     return
   }
   if (mod && (e.key === '\\' || e.code === 'Backslash')) {
@@ -195,6 +196,7 @@ onMounted(async () => {
   window.addEventListener('bard:open-snapshot', onOpenSnapshot)
   window.addEventListener('bard:open-history', onOpenHistory)
   document.addEventListener('click', closeMenu)
+  uninstallDraftGuards = ws.installDraftGuards()
   await boot()
 })
 onBeforeUnmount(() => {
@@ -202,6 +204,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('bard:open-snapshot', onOpenSnapshot)
   window.removeEventListener('bard:open-history', onOpenHistory)
   document.removeEventListener('click', closeMenu)
+  if (uninstallDraftGuards) {
+    uninstallDraftGuards()
+    uninstallDraftGuards = null
+  }
   ws.disconnect()
   ws.$reset()
 })
@@ -224,7 +230,7 @@ function saveMeta(key: string) {
 
 async function saveNow() {
   if (!ws.activeId) return
-  await ws.saveDoc(ws.activeId, { force: true })
+  await ws.ensureSaved(ws.activeId)
 }
 function toggleAutoSave() {
   ui.autoSaveOn = !ui.autoSaveOn
@@ -250,7 +256,9 @@ async function submitSnapshot() {
   }
 }
 function switchPane(docId: string) {
-  if (ws.activeId !== docId) ws.setActive(docId)
+  // Swapping panes keeps both sides on different documents; setting activeId to splitId
+  // would mount two editors for the same doc and let them overwrite each other.
+  ws.focusPane(docId)
 }
 </script>
 
@@ -330,7 +338,8 @@ function switchPane(docId: string) {
           <div class="split-panes">
             <div class="split-pane active" @mousedown="switchPane(ws.activeId)">
               <div class="split-head"><span>{{ titleOf(ws.activeId) }}</span></div>
-              <NumericEditor v-if="activeKind === 'numeric'" :key="'num-' + ws.activeId" :doc-id="ws.activeId" />
+              <div v-if="activeEntry?.draftPending" class="editor-scroll"><div class="empty" style="padding: 60px 20px">正在恢复本地草稿…</div></div>
+              <NumericEditor v-else-if="activeKind === 'numeric'" :key="'num-' + ws.activeId + '-' + ws.reloadSeq" :doc-id="ws.activeId" />
               <div v-else-if="isContainerKind(activeKind)" class="editor-scroll"><div class="empty" style="padding: 60px 20px">{{ blockLabel(activeKind) }}是容器节点，在装订器中管理它的子文档。</div></div>
               <EditorPane v-else :key="'ep-' + ws.activeId + '-' + ws.reloadSeq" :doc-id="ws.activeId" />
             </div>
@@ -340,7 +349,8 @@ function switchPane(docId: string) {
                 <button class="btn ghost sm" type="button" @click="ws.splitOn = false">关闭分屏</button>
               </div>
               <template v-if="ws.opens[ws.splitId]?.loaded">
-                <NumericEditor v-if="ws.opens[ws.splitId]?.doc.kind === 'numeric'" :key="'num-' + ws.splitId" :doc-id="ws.splitId" />
+                <div v-if="ws.opens[ws.splitId]?.draftPending" class="editor-scroll"><div class="empty" style="padding: 60px 20px">正在恢复本地草稿…</div></div>
+                <NumericEditor v-else-if="ws.opens[ws.splitId]?.doc.kind === 'numeric'" :key="'num-' + ws.splitId + '-' + ws.reloadSeq" :doc-id="ws.splitId" />
                 <div v-else-if="isContainerKind(ws.opens[ws.splitId]?.doc.kind || '')" class="editor-scroll"><div class="empty" style="padding: 60px 20px">容器节点，在装订器中管理子文档。</div></div>
                 <EditorPane v-else :key="'ep-' + ws.splitId + '-' + ws.reloadSeq" :doc-id="ws.splitId" />
               </template>
@@ -367,7 +377,10 @@ function switchPane(docId: string) {
             </div>
           </div>
 
-          <NumericEditor v-if="activeKind === 'numeric'" :key="'num-main-' + ws.activeId + '-' + ws.reloadSeq" :doc-id="ws.activeId" />
+          <div v-if="activeEntry?.draftPending" class="editor-scroll">
+            <div class="empty" style="padding: 70px 20px">正在恢复本地草稿…</div>
+          </div>
+          <NumericEditor v-else-if="activeKind === 'numeric'" :key="'num-main-' + ws.activeId + '-' + ws.reloadSeq" :doc-id="ws.activeId" />
           <div v-else-if="isContainerKind(activeKind)" class="editor-scroll">
             <div class="empty" style="padding: 70px 20px">
               <div style="font-family: var(--serif); font-size: 17px; color: var(--ink); margin-bottom: 8px">{{ activeDoc?.title }}</div>

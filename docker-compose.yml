@@ -18,6 +18,9 @@ services:
       - "${APP_PORT:-16892}:16892"
     volumes:
       - bard_data:/app/data
+    # Streaming request contexts are canceled on shutdown; keep a grace window
+    # longer than the server's 20s drain timeout before SIGKILL.
+    stop_grace_period: 30s
 
 volumes:
   bard_data:

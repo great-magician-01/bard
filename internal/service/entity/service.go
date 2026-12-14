@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -26,6 +27,11 @@ type Service struct {
 	pool *pgxpool.Pool
 	bus  *events.Bus
 	log  *logger.Logger
+
+	// hookMu guards entitiesHook, which the composition root installs so entity
+	// changes can refresh derived project data without importing that package.
+	hookMu       sync.RWMutex
+	entitiesHook func(projectID uuid.UUID)
 }
 
 // New builds the entity service.
@@ -33,10 +39,27 @@ func New(pool *pgxpool.Pool, bus *events.Bus, log *logger.Logger) *Service {
 	return &Service{pool: pool, bus: bus, log: log}
 }
 
+// SetEntitiesChangedHook installs a callback invoked after every
+// entities.changed event, including the ones published by the AI pipeline.
+func (s *Service) SetEntitiesChangedHook(fn func(projectID uuid.UUID)) {
+	s.hookMu.Lock()
+	s.entitiesHook = fn
+	s.hookMu.Unlock()
+}
+
 func (s *Service) publish(projectID uuid.UUID, ev events.Event) {
 	if s.bus != nil {
 		ev.ProjectID = projectID.String()
 		s.bus.Publish(projectID.String(), ev)
+	}
+	if ev.Type != "entities.changed" {
+		return
+	}
+	s.hookMu.RLock()
+	hook := s.entitiesHook
+	s.hookMu.RUnlock()
+	if hook != nil {
+		hook(projectID)
 	}
 }
 
@@ -432,6 +455,9 @@ func (s *Service) Merge(ctx context.Context, ownerID, sourceID, targetID uuid.UU
 	}{
 		{`UPDATE entity_mentions SET entity_id = $2 WHERE entity_id = $1`, []any{sourceID, targetID}},
 		{`UPDATE entity_facts SET entity_id = $2 WHERE entity_id = $1`, []any{sourceID, targetID}},
+		// Derived dialogue rows point at the speaker; leaving them on the merged
+		// source would orphan every speaker reference in the script.
+		{`UPDATE document_blocks SET speaker_entity_id = $2 WHERE speaker_entity_id = $1`, []any{sourceID, targetID}},
 		{`UPDATE entity_facts SET target_entity_id = $2 WHERE target_entity_id = $1`, []any{sourceID, targetID}},
 		{`DELETE FROM entity_relations WHERE from_entity_id = $1 OR to_entity_id = $1 OR (from_entity_id = $2 AND to_entity_id = $2)`, []any{sourceID, targetID}},
 	}

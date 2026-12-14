@@ -113,6 +113,41 @@ func TestParseContent(t *testing.T) {
 	}
 }
 
+func TestParseContentDeduplicatesBlockIDs(t *testing.T) {
+	raw := []byte(`{"type":"doc","content":[
+		{"type":"paragraph","attrs":{"block_id":"b_duplicated1"},"content":[{"type":"text","text":"一"}]},
+		{"type":"paragraph","attrs":{"block_id":"b_duplicated1"},"content":[{"type":"text","text":"二"}]},
+		{"type":"choice","attrs":{"block_id":"b_duplicated1"},"content":[
+			{"type":"choice_option","attrs":{"block_id":"b_duplicated1","condition":"好感 >= 3"},"content":[{"type":"text","text":"追问"}]}
+		]}
+	]}`)
+	parsed, err := ParseContent(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Blocks) != 4 {
+		t.Fatalf("blocks = %d, want 4", len(parsed.Blocks))
+	}
+	if parsed.Blocks[0].BlockID != "b_duplicated1" {
+		t.Fatalf("first block should keep its id, got %q", parsed.Blocks[0].BlockID)
+	}
+	ids := map[string]bool{}
+	for _, b := range parsed.Blocks {
+		if b.BlockID == "" || ids[b.BlockID] {
+			t.Fatalf("duplicate or empty block id %q survived normalization", b.BlockID)
+		}
+		ids[b.BlockID] = true
+	}
+	// Normalization must be stable so re-saving cannot churn revisions.
+	again, err := ParseContent(parsed.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Hash != parsed.Hash {
+		t.Fatalf("dedup is not stable: %s vs %s", again.Hash, parsed.Hash)
+	}
+}
+
 func TestTemplateAssignsBlocks(t *testing.T) {
 	for _, kind := range []string{"volume", "chapter", "outline", "world", "character", "numeric", "plot", "scene", "note"} {
 		parsed, err := ParseContent(Template(kind, "标题"))

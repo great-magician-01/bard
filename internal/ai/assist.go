@@ -53,17 +53,22 @@ func (s *Service) Assist(ctx context.Context, req AssistRequest, emit func(delta
 		kind = "free"
 		kindLabel = assistKindLabels[kind]
 	}
+	meter := s.newCallMeter(&req.UserID, entity.PurposeAssist)
+	defer meter.flush()
 	doc, err := s.store.ownedDocForAI(ctx, req.UserID, req.DocumentID)
 	if err != nil {
 		return nil, err
 	}
+	meter.setProject(doc.ProjectID)
 	if req.BaseRev != doc.Rev {
 		return nil, entity.Conflict("conflict", "文档已更新，请刷新后再试")
 	}
-	profile, apiKey, err := s.resolveProfile(ctx, entity.PurposeAssist)
+	profile, apiKey, release, err := s.resolveProfileSlot(ctx, entity.PurposeAssist)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
+	meter.setProfile(profile)
 	if err = s.checkQuota(ctx, doc.ProjectID, doc.Settings); err != nil {
 		return nil, err
 	}
@@ -148,27 +153,21 @@ func (s *Service) Assist(ctx context.Context, req AssistRequest, emit func(delta
 	}
 	callCtx, cancel := s.chatContext(ctx)
 	defer cancel()
-	var generated strings.Builder
-	chatRes, cerr := s.provider.ChatStream(callCtx, ChatRequest{
+	chatReq := ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
-		Temperature: 0.7, MaxTokens: maxOut, Stream: true,
-	}, func(delta string) error {
-		if delta == "" {
-			return nil
-		}
-		generated.WriteString(delta)
-		if emit != nil {
-			return emit(delta)
-		}
-		return nil
-	})
+		Temperature: 0.7, MaxTokens: maxOut,
+	}
+	chatRes, text, cerr := runAssistCompletion(callCtx, s.provider, chatReq, profile.Capabilities.Stream, emit)
+	if chatRes != nil {
+		meter.add(chatRes.Usage)
+	}
 	if cerr != nil {
 		return nil, cerr
 	}
-	text := strings.TrimSpace(generated.String())
-	if text == "" {
-		text = strings.TrimSpace(chatRes.Content)
+	usage := Usage{}
+	if chatRes != nil {
+		usage = chatRes.Usage
 	}
 	if text == "" {
 		return nil, fmt.Errorf("模型没有返回内容")
@@ -181,11 +180,53 @@ func (s *Service) Assist(ctx context.Context, req AssistRequest, emit func(delta
 		doc.ProjectID, doc.ID, req.BaseRev, kind, selectionJSON, selection, text, profile.ID, pv, req.UserID).Scan(&sid); err != nil {
 		return nil, err
 	}
-	s.recordUsage(ctx, &req.UserID, &doc.ProjectID, entity.PurposeAssist, profile, chatRes.Usage, nil)
 	return &AssistResult{
 		SuggestionID: sid, Generated: text, Model: profile.Model,
-		TokensIn: chatRes.Usage.TokensIn, TokensOut: chatRes.Usage.TokensOut,
+		TokensIn: usage.TokensIn, TokensOut: usage.TokensOut,
 	}, nil
+}
+
+// runAssistCompletion executes one inline completion. Profiles with stream
+// enabled forward deltas as they arrive; non-streaming profiles issue a plain
+// Chat call and push the finished text through the same SSE emit channel in a
+// single chunk. It always returns the text that was produced so a partially
+// failed stream can still be metered and reported.
+func runAssistCompletion(ctx context.Context, provider Provider, req ChatRequest, stream bool, emit func(string) error) (*ChatResult, string, error) {
+	var sb strings.Builder
+	if stream {
+		req.Stream = true
+		res, err := provider.ChatStream(ctx, req, func(delta string) error {
+			if delta == "" {
+				return nil
+			}
+			sb.WriteString(delta)
+			if emit != nil {
+				return emit(delta)
+			}
+			return nil
+		})
+		if err != nil {
+			return res, strings.TrimSpace(sb.String()), err
+		}
+		text := strings.TrimSpace(sb.String())
+		if text == "" && res != nil {
+			text = strings.TrimSpace(res.Content)
+		}
+		return res, text, nil
+	}
+	res, err := provider.Chat(ctx, req)
+	if err != nil {
+		return res, strings.TrimSpace(sb.String()), err
+	}
+	if res != nil && res.Content != "" {
+		sb.WriteString(res.Content)
+		if emit != nil {
+			if eerr := emit(res.Content); eerr != nil {
+				return res, strings.TrimSpace(sb.String()), eerr
+			}
+		}
+	}
+	return res, strings.TrimSpace(sb.String()), nil
 }
 
 // Ensure time import is used for compile-time defaults.

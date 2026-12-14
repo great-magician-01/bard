@@ -197,7 +197,12 @@ func runExtractEvalCase(ctx context.Context, provider Provider, profile *entity.
 		Temperature: 0.1, MaxTokens: minInt(caps.MaxOutput, 4096),
 	}, caps, "extract")
 	if err != nil {
-		return EvalCaseResult{Name: c.Name, Err: err}
+		res := EvalCaseResult{Name: c.Name, Err: err}
+		if chatRes != nil {
+			res.TokensIn = chatRes.Usage.TokensIn
+			res.TokensOut = chatRes.Usage.TokensOut
+		}
+		return res
 	}
 	var extracted extractOutput
 	if err := json.Unmarshal([]byte(rawObj), &extracted); err != nil {

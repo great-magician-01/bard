@@ -201,6 +201,11 @@ func validFactType(t string) bool {
 }
 
 func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, tin, tout int, profileID *uuid.UUID, pv string, err error) {
+	meter := s.newRunMeter(job, entity.PurposeExtract)
+	defer func() {
+		tin, tout = meter.totals()
+		meter.flush()
+	}()
 	if job.DocumentID == nil {
 		return nil, 0, 0, nil, "", fmt.Errorf("extract job is missing document_id")
 	}
@@ -209,29 +214,29 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
-	_, _ = s.pool.Exec(ctx, `UPDATE documents SET analysis_state = 'running' WHERE id = $1 AND deleted_at IS NULL`, docID)
-	s.publish(doc.ProjectID, events.Event{Type: "analysis.started", DocumentID: docID.String(), Rev: doc.Rev, JobID: job.ID.String()})
+	meter.setProject(doc.ProjectID)
+	// Register the failure handler before any fallible step: profile resolution
+	// and the concurrency wait can fail too, and the document must never be left
+	// without a definitive state. It only writes while this job's revision is
+	// still current, so a stale job cannot clobber a newer run.
 	defer func() {
 		if err == nil {
 			return
 		}
-		state := entity.AnalysisFailed
-		if IsRetryable(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			state = entity.AnalysisQueued
-		}
-		bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = s.pool.Exec(bg, `UPDATE documents SET analysis_state = $2 WHERE id = $1 AND deleted_at IS NULL`, docID, state)
-		if state == entity.AnalysisFailed {
-			s.publish(doc.ProjectID, events.Event{Type: "analysis.failed", DocumentID: docID.String(), Rev: doc.Rev, JobID: job.ID.String(), Message: trimRunes(err.Error(), 300)})
-		}
+		s.finishExtractFailure(ctx, job, doc, err)
 	}()
-
-	profile, apiKey, err := s.resolveProfile(ctx, entity.PurposeExtract)
+	// Claim a model slot before touching the document: a job waiting behind the
+	// profile concurrency limit must stay queued (and cancelable) instead of
+	// showing 'running' while it waits for a slot.
+	profile, apiKey, release, err := s.resolveProfileSlot(ctx, entity.PurposeExtract)
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
+	defer release()
 	profileID = &profile.ID
+	meter.setProfile(profile)
+	_, _ = s.pool.Exec(ctx, `UPDATE documents SET analysis_state = 'running' WHERE id = $1 AND deleted_at IS NULL`, docID)
+	s.publish(doc.ProjectID, events.Event{Type: "analysis.started", DocumentID: docID.String(), Rev: doc.Rev, JobID: job.ID.String()})
 	if err = s.checkQuota(ctx, doc.ProjectID, doc.Settings); err != nil {
 		return nil, 0, 0, profileID, "", err
 	}
@@ -303,23 +308,22 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 	if aerr != nil {
 		if errors.Is(aerr, ErrContextTooLong) {
 			err = entity.BadRequest("context_too_long", "章节超出模型上下文长度，无法抽取")
+		} else if errors.Is(aerr, ErrContextBudgetTooSmall) {
+			err = entity.BadRequest("context_budget_too_small", "模型上下文窗口过小，无法容纳系统提示与输出预留，请调整模型能力配置")
 		} else {
 			err = aerr
 		}
 		return nil, 0, 0, profileID, pv, err
 	}
-	callCtx, cancel := s.chatContext(ctx)
-	chatRes, rawObj, err := CompleteJSON(callCtx, s.provider, ChatRequest{
+	rawObj, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.1, MaxTokens: minInt(profile.Capabilities.MaxOutput, 4096),
-	}, profile.Capabilities, "extract")
-	cancel()
-	if err != nil {
-		return nil, 0, 0, profileID, pv, err
+	}, "extract")
+	meter.add(usage)
+	if cerr != nil {
+		return nil, 0, 0, profileID, pv, cerr
 	}
-	tin += chatRes.Usage.TokensIn
-	tout += chatRes.Usage.TokensOut
 	var out extractOutput
 	if err = json.Unmarshal([]byte(rawObj), &out); err != nil {
 		err = fmt.Errorf("decode extract output: %w", err)
@@ -412,21 +416,18 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 				"Existing":   strings.Join(existingLines, "\n"),
 			})
 			if nErr == nil {
-				nCtx, nCancel := s.chatContext(ctx)
-				nRes, nRaw, callErr := CompleteJSON(nCtx, s.provider, ChatRequest{
+				nRaw, nUsage, callErr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
 					BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 					Messages:    []Message{{Role: "system", Content: nPrompt}, {Role: "user", Content: "请逐条判断候选新实体是否与已有实体是同一实体。"}},
 					Temperature: 0, MaxTokens: minInt(profile.Capabilities.MaxOutput, 1024),
-				}, profile.Capabilities, "normalize")
-				nCancel()
+				}, "normalize")
+				meter.add(nUsage)
 				if callErr != nil {
 					if IsRetryable(callErr) || errors.Is(callErr, context.Canceled) {
 						err = callErr
 						return nil, tin, tout, profileID, pv, err
 					}
 				} else {
-					tin += nRes.Usage.TokensIn
-					tout += nRes.Usage.TokensOut
 					var dec struct {
 						Decisions []struct {
 							TempID        string  `json:"temp_id"`
@@ -457,6 +458,24 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 		return nil, tin, tout, profileID, pv, err
 	}
 	defer tx.Rollback(ctx)
+	// Lock the document and re-read current_rev before touching derived rows:
+	// a concurrent save (or a second extraction) must never let an older
+	// revision delete the newer run's results or roll analyzed_rev back.
+	var currentRev int
+	if err = tx.QueryRow(ctx, `SELECT current_rev FROM documents WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, docID).Scan(&currentRev); err != nil {
+		return nil, tin, tout, profileID, pv, err
+	}
+	if currentRev != doc.Rev {
+		if s.log != nil {
+			s.log.Info("extract skipped: document changed during analysis",
+				"document_id", docID.String(), "job_rev", doc.Rev, "current_rev", currentRev, "job_id", job.ID.String())
+		}
+		// Release the row lock before touching the queue (the jobs table has a
+		// foreign key back to this document row).
+		_ = tx.Rollback(ctx)
+		s.scheduleReextract(job, doc)
+		return map[string]any{"skipped": true, "reason": "stale_rev", "rev": doc.Rev, "current_rev": currentRev}, tin, tout, profileID, pv, nil
+	}
 	createdCount := 0
 	createdByNorm := map[string]uuid.UUID{}
 	enriched := map[uuid.UUID]bool{}
@@ -655,7 +674,7 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 	}
 	if _, err = tx.Exec(ctx, `UPDATE documents SET analyzed_rev = $2,
 			analysis_state = CASE WHEN current_rev = $2 THEN 'idle' ELSE analysis_state END
-		WHERE id = $1`, docID, doc.Rev); err != nil {
+		WHERE id = $1 AND current_rev = $2 AND analyzed_rev <= $2`, docID, doc.Rev); err != nil {
 		return nil, tin, tout, profileID, pv, err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -672,7 +691,6 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 			s.log.Warn("enqueue summarize failed", "error", qerr, "document_id", docID.String())
 		}
 	}
-	s.recordUsage(ctx, job.RequestedBy, &doc.ProjectID, entity.PurposeExtract, profile, Usage{TokensIn: tin, TokensOut: tout}, &job.ID)
 	s.publish(doc.ProjectID, events.Event{Type: "analysis.completed", DocumentID: docID.String(), Rev: doc.Rev, JobID: job.ID.String()})
 	s.publish(doc.ProjectID, events.Event{Type: "entities.changed"})
 	s.publish(doc.ProjectID, events.Event{Type: "foreshadowing.changed"})
@@ -681,6 +699,127 @@ func (s *Service) runExtract(ctx context.Context, job entity.AIJob) (res any, ti
 		"mentions": mentionCount, "facts": factCount, "relations": relationCount, "foreshadowing": setupCount,
 	}
 	return result, tin, tout, profileID, pv, nil
+}
+
+// scheduleReextract converges a stale extraction job: the document moved to a
+// newer revision while the job was running, so the job cannot write its result,
+// but the document must still end in a definitive state.
+//
+//   - Already analysed at the current revision: converge to idle.
+//   - Otherwise re-queue extraction atomically. The dedupe key only conflicts
+//     with queued rows, so concurrent stale jobs (each of which sees the other
+//     as running) can neither skip the requeue nor create duplicates.
+//   - If the requeue fails: mark failed and publish analysis.failed, so the
+//     document is never left stuck in running.
+func (s *Service) scheduleReextract(job entity.AIJob, doc *docInfo) {
+	if doc == nil {
+		return
+	}
+	// Detach from the job context: convergence must complete even while the job
+	// itself is being torn down.
+	bg, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var currentRev, analyzedRev int
+	err := s.pool.QueryRow(bg, `SELECT current_rev, analyzed_rev FROM documents
+		WHERE id = $1 AND deleted_at IS NULL`, doc.ID).Scan(&currentRev, &analyzedRev)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return // document deleted, nothing to converge
+	}
+	if err != nil {
+		s.failAnalysis(bg, doc, job, "读取文档状态失败："+err.Error())
+		return
+	}
+	if analyzedRev >= currentRev {
+		if _, uerr := s.pool.Exec(bg, `UPDATE documents SET analysis_state = 'idle'
+			WHERE id = $1 AND deleted_at IS NULL AND analyzed_rev >= current_rev`, doc.ID); uerr != nil && s.log != nil {
+			s.log.Warn("converge analysis idle failed", "error", uerr, "document_id", doc.ID.String())
+		}
+		s.publish(doc.ProjectID, events.Event{Type: "analysis.completed", DocumentID: doc.ID.String(), Rev: currentRev, JobID: job.ID.String()})
+		return
+	}
+	if s.queue == nil {
+		s.failAnalysis(bg, doc, job, "任务队列未启用，无法重新排队抽取")
+		return
+	}
+	now := time.Now()
+	queued, qerr := s.queue.Enqueue(bg, jobs.EnqueueParams{
+		ProjectID: &doc.ProjectID, DocumentID: &doc.ID, Kind: entity.JobExtract,
+		DedupeKey: "extract:" + doc.ID.String(), Payload: map[string]any{"document_id": doc.ID.String()},
+		RequestedBy: job.RequestedBy, RunAfter: &now,
+	})
+	if qerr != nil {
+		s.failAnalysis(bg, doc, job, "重新排队抽取失败："+qerr.Error())
+		return
+	}
+	if _, uerr := s.pool.Exec(bg, `UPDATE documents SET analysis_state = 'queued'
+		WHERE id = $1 AND deleted_at IS NULL`, doc.ID); uerr != nil && s.log != nil {
+		s.log.Warn("mark analysis queued failed", "error", uerr, "document_id", doc.ID.String())
+	}
+	s.publish(doc.ProjectID, events.Event{Type: "analysis.queued", DocumentID: doc.ID.String(), Rev: currentRev, JobID: queued.ID.String(), Status: entity.JobQueued})
+}
+
+// failAnalysis records that extraction stopped for a document and announces it,
+// so a document can never silently stay in running.
+func (s *Service) failAnalysis(ctx context.Context, doc *docInfo, job entity.AIJob, reason string) {
+	if _, err := s.pool.Exec(ctx, `UPDATE documents SET analysis_state = 'failed'
+		WHERE id = $1 AND deleted_at IS NULL`, doc.ID); err != nil && s.log != nil {
+		s.log.Warn("mark analysis failed failed", "error", err, "document_id", doc.ID.String())
+	}
+	s.publish(doc.ProjectID, events.Event{Type: "analysis.failed", DocumentID: doc.ID.String(), Rev: doc.Rev, JobID: job.ID.String(), Message: trimRunes(reason, 300)})
+}
+
+// extractFailureState decides the analysis_state a failed extraction leaves on
+// the document. A shutdown release keeps it queued because the worker requeues
+// the job without spending an attempt; a retryable error below the attempt
+// limit also keeps it queued; every other error is a final failure.
+//
+// Retryability uses jobs.RetryableError, the same classification the worker
+// applies when it decides whether to requeue the job, so the document state and
+// the job state can never disagree.
+func extractFailureState(err error, attempts, maxAttempts int, shuttingDown bool) string {
+	if err == nil {
+		return ""
+	}
+	if shuttingDown {
+		return entity.AnalysisQueued
+	}
+	if jobs.RetryableError(err) && attempts < maxAttempts {
+		return entity.AnalysisQueued
+	}
+	return entity.AnalysisFailed
+}
+
+// finishExtractFailure persists the post-failure analysis state. It only
+// applies while the document still matches this job's revision and is in the
+// running/queued state this job owns, so a stale job can never clobber a newer
+// job's state.
+func (s *Service) finishExtractFailure(ctx context.Context, job entity.AIJob, doc *docInfo, cause error) {
+	if doc == nil {
+		return
+	}
+	state := extractFailureState(cause, job.Attempts, job.MaxAttempts, ctx.Err() != nil)
+	if state == "" {
+		return
+	}
+	bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tag, uerr := s.pool.Exec(bg, `UPDATE documents SET analysis_state = $2
+		WHERE id = $1 AND deleted_at IS NULL AND current_rev = $3
+		  AND analysis_state IN ('running', 'queued')`,
+		doc.ID, state, doc.Rev)
+	if uerr != nil {
+		if s.log != nil {
+			s.log.Warn("update analysis state failed", "error", uerr, "document_id", doc.ID.String())
+		}
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		return
+	}
+	if state == entity.AnalysisFailed {
+		s.publish(doc.ProjectID, events.Event{Type: "analysis.failed", DocumentID: doc.ID.String(), Rev: doc.Rev, JobID: job.ID.String(), Message: trimRunes(cause.Error(), 300)})
+	}
 }
 
 func clampConfidence(v float64) float64 {
@@ -704,6 +843,11 @@ func (s *Service) renderSystem(name string, data any) (string, string, error) {
 // ---------- summarize ----------
 
 func (s *Service) runSummarize(ctx context.Context, job entity.AIJob) (res any, tin, tout int, profileID *uuid.UUID, pv string, err error) {
+	meter := s.newRunMeter(job, entity.PurposeSummarize)
+	defer func() {
+		tin, tout = meter.totals()
+		meter.flush()
+	}()
 	if job.DocumentID == nil {
 		return nil, 0, 0, nil, "", fmt.Errorf("summarize job is missing document_id")
 	}
@@ -711,14 +855,17 @@ func (s *Service) runSummarize(ctx context.Context, job entity.AIJob) (res any, 
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
+	meter.setProject(doc.ProjectID)
 	if strings.TrimSpace(doc.Text) == "" {
 		return map[string]any{"skipped": true}, 0, 0, nil, "", nil
 	}
-	profile, apiKey, err := s.resolveProfile(ctx, entity.PurposeSummarize)
+	profile, apiKey, release, err := s.resolveProfileSlot(ctx, entity.PurposeSummarize)
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
+	defer release()
 	profileID = &profile.ID
+	meter.setProfile(profile)
 	if err = s.checkQuota(ctx, doc.ProjectID, doc.Settings); err != nil {
 		return nil, 0, 0, profileID, "", err
 	}
@@ -727,40 +874,42 @@ func (s *Service) runSummarize(ctx context.Context, job entity.AIJob) (res any, 
 		return nil, 0, 0, profileID, "", err
 	}
 	maxOut := minInt(profile.Capabilities.MaxOutput, 1024)
+	ctxIn := ContextInput{
+		ReserveTokens: EstimateTokens(prompt),
+		MaxContext:    profile.Capabilities.MaxContext, MaxOutput: maxOut,
+		Global:      "项目：" + doc.ProjectName + "（" + doc.ProjectKind + "）",
+		TargetLabel: "章节正文", Target: doc.Text,
+	}
 	buildCtx := func(target string) (string, error) {
-		return AssembleContext(ContextInput{
-			ReserveTokens: EstimateTokens(prompt),
-			MaxContext:    profile.Capabilities.MaxContext, MaxOutput: maxOut,
-			Global:      "项目：" + doc.ProjectName + "（" + doc.ProjectKind + "）",
-			TargetLabel: "章节正文", Target: target,
-		})
+		in := ctxIn
+		in.Target = target
+		return AssembleContext(in)
 	}
 	ctxText, aerr := buildCtx(doc.Text)
 	if aerr != nil {
 		if errors.Is(aerr, ErrContextTooLong) {
-			budget := profile.Capabilities.MaxContext - maxOut - EstimateTokens(prompt) - 600
-			if budget < 400 {
-				budget = profile.Capabilities.MaxContext / 2
+			trimmed, terr := FitTargetToContext(ctxIn)
+			if terr != nil {
+				aerr = terr
+			} else {
+				ctxText, aerr = buildCtx(trimmed)
 			}
-			ctxText, aerr = buildCtx(TrimToTokens(doc.Text, budget, false))
 		}
 		if aerr != nil {
 			err = aerr
 			return nil, 0, 0, profileID, pv, err
 		}
 	}
-	callCtx, cancel := s.chatContext(ctx)
-	chatRes, raw, cerr := CompleteJSON(callCtx, s.provider, ChatRequest{
+	raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.2, MaxTokens: maxOut,
-	}, profile.Capabilities, "summary")
-	cancel()
+	}, "summary")
+	meter.add(usage)
 	if cerr != nil {
 		err = cerr
 		return nil, 0, 0, profileID, pv, err
 	}
-	tin, tout = chatRes.Usage.TokensIn, chatRes.Usage.TokensOut
 	var parsed struct {
 		Summary string `json:"summary"`
 	}
@@ -784,7 +933,6 @@ func (s *Service) runSummarize(ctx context.Context, job entity.AIJob) (res any, 
 			RequestedBy: job.RequestedBy, RunAfter: &now,
 		})
 	}
-	s.recordUsage(ctx, job.RequestedBy, &doc.ProjectID, entity.PurposeSummarize, profile, chatRes.Usage, &job.ID)
 	s.publish(doc.ProjectID, events.Event{Type: "summary.completed", DocumentID: doc.ID.String(), Rev: doc.Rev})
 	return map[string]any{"summary": summary}, tin, tout, profileID, pv, nil
 }
@@ -800,15 +948,26 @@ type summaryRow struct {
 }
 
 func (s *Service) runRollup(ctx context.Context, job entity.AIJob) (res any, tin, tout int, profileID *uuid.UUID, pv string, err error) {
+	meter := s.newRunMeter(job, entity.PurposeSummarize)
+	defer func() {
+		tin, tout = meter.totals()
+		meter.flush()
+	}()
 	if job.ProjectID == nil {
 		return nil, 0, 0, nil, "", fmt.Errorf("rollup job is missing project_id")
 	}
 	projectID := *job.ProjectID
+	meter.setProject(projectID)
 	var projectName string
-	err = s.pool.QueryRow(ctx, `SELECT name FROM projects WHERE id = $1 AND deleted_at IS NULL`, projectID).Scan(&projectName)
+	var rawSettings []byte
+	err = s.pool.QueryRow(ctx, `SELECT name, settings FROM projects WHERE id = $1 AND deleted_at IS NULL`, projectID).
+		Scan(&projectName, &rawSettings)
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
+	// Rollup spends the project's quota, so it must read the project's real
+	// settings instead of global defaults.
+	settings := entity.ParseSettings(rawSettings)
 	rows, err := s.pool.Query(ctx, `SELECT d.id, d.title, s.summary, d.parent_id, COALESCE(par.title, '')
 		FROM document_summaries s JOIN documents d ON d.id = s.document_id
 		LEFT JOIN documents par ON par.id = d.parent_id
@@ -835,12 +994,14 @@ func (s *Service) runRollup(ctx context.Context, job entity.AIJob) (res any, tin
 	if len(all) == 0 {
 		return map[string]any{"skipped": true}, 0, 0, nil, "", nil
 	}
-	profile, apiKey, err := s.resolveProfile(ctx, entity.PurposeSummarize)
+	profile, apiKey, release, err := s.resolveProfileSlot(ctx, entity.PurposeSummarize)
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
+	defer release()
 	profileID = &profile.ID
-	if err = s.checkQuota(ctx, projectID, entity.DefaultSettings()); err != nil {
+	meter.setProfile(profile)
+	if err = s.checkQuota(ctx, projectID, settings); err != nil {
 		return nil, 0, 0, profileID, "", err
 	}
 	type scope struct {
@@ -892,27 +1053,25 @@ func (s *Service) runRollup(ctx context.Context, job entity.AIJob) (res any, tin
 		}
 		pv = ver
 		maxOut := minInt(profile.Capabilities.MaxOutput, 1200)
-		target := content
-		budget := profile.Capabilities.MaxContext - maxOut - EstimateTokens(prompt) - 600
-		if budget < 300 {
-			budget = profile.Capabilities.MaxContext / 2
+		target, berr := FitTargetToContext(ContextInput{
+			ReserveTokens: EstimateTokens(prompt),
+			MaxContext:    profile.Capabilities.MaxContext, MaxOutput: maxOut,
+			Target: content,
+		})
+		if berr != nil {
+			err = berr
+			return nil, tin, tout, profileID, pv, err
 		}
-		if EstimateTokens(target) > budget {
-			target = TrimToTokens(target, budget, false)
-		}
-		callCtx, cancel := s.chatContext(ctx)
-		chatRes, raw, cerr := CompleteJSON(callCtx, s.provider, ChatRequest{
+		raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
 			BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 			Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: "章节摘要：\n" + target}},
 			Temperature: 0.2, MaxTokens: maxOut,
-		}, profile.Capabilities, "rollup_summary")
-		cancel()
+		}, "rollup_summary")
+		meter.add(usage)
 		if cerr != nil {
 			err = cerr
 			return nil, tin, tout, profileID, pv, err
 		}
-		tin += chatRes.Usage.TokensIn
-		tout += chatRes.Usage.TokensOut
 		var parsed struct {
 			Summary string `json:"summary"`
 		}
@@ -931,7 +1090,6 @@ func (s *Service) runRollup(ctx context.Context, job entity.AIJob) (res any, tin
 		}
 		processed++
 	}
-	s.recordUsage(ctx, job.RequestedBy, &projectID, entity.PurposeSummarize, profile, Usage{TokensIn: tin, TokensOut: tout}, &job.ID)
 	s.publish(projectID, events.Event{Type: "rollup.completed", JobID: job.ID.String()})
 	return map[string]any{"scopes": processed}, tin, tout, profileID, pv, nil
 }
@@ -983,6 +1141,11 @@ func reviewCategoryLabel(cat string) string {
 // ---------- review ----------
 
 func (s *Service) runReview(ctx context.Context, job entity.AIJob) (res any, tin, tout int, profileID *uuid.UUID, pv string, err error) {
+	meter := s.newRunMeter(job, entity.PurposeReview)
+	defer func() {
+		tin, tout = meter.totals()
+		meter.flush()
+	}()
 	if job.DocumentID == nil {
 		return nil, 0, 0, nil, "", fmt.Errorf("review job is missing document_id")
 	}
@@ -1033,11 +1196,14 @@ func (s *Service) runReview(ctx context.Context, job entity.AIJob) (res any, tin
 	if len(categories) == 0 {
 		return map[string]any{"skipped": true}, 0, 0, nil, "", nil
 	}
-	profile, apiKey, err := s.resolveProfile(ctx, entity.PurposeReview)
+	meter.setProject(doc.ProjectID)
+	profile, apiKey, release, err := s.resolveProfileSlot(ctx, entity.PurposeReview)
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
+	defer release()
 	profileID = &profile.ID
+	meter.setProfile(profile)
 	if err = s.checkQuota(ctx, doc.ProjectID, doc.Settings); err != nil {
 		return nil, 0, 0, profileID, "", err
 	}
@@ -1123,23 +1289,23 @@ func (s *Service) runReview(ctx context.Context, job entity.AIJob) (res any, tin
 	if aerr != nil {
 		if errors.Is(aerr, ErrContextTooLong) {
 			err = entity.BadRequest("context_too_long", "章节过长，超出模型上下文，无法完成审稿")
+		} else if errors.Is(aerr, ErrContextBudgetTooSmall) {
+			err = entity.BadRequest("context_budget_too_small", "模型上下文窗口过小，无法容纳系统提示与输出预留，请调整模型能力配置")
 		} else {
 			err = aerr
 		}
 		return nil, 0, 0, profileID, pv, err
 	}
-	callCtx, cancel := s.chatContext(ctx)
-	chatRes, raw, cerr := CompleteJSON(callCtx, s.provider, ChatRequest{
+	raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.2, MaxTokens: maxOut,
-	}, profile.Capabilities, "findings")
-	cancel()
+	}, "findings")
+	meter.add(usage)
 	if cerr != nil {
 		err = cerr
 		return nil, 0, 0, profileID, pv, err
 	}
-	tin, tout = chatRes.Usage.TokensIn, chatRes.Usage.TokensOut
 	var parsed struct {
 		Findings []aiFinding `json:"findings"`
 	}
@@ -1186,7 +1352,6 @@ func (s *Service) runReview(ctx context.Context, job entity.AIJob) (res any, tin
 	if err = s.review.ReplaceFindings(ctx, doc.ProjectID, doc.ID, entity.FindingSourceAI, categories, doc.Rev, candidates, &job.ID); err != nil {
 		return nil, tin, tout, profileID, pv, err
 	}
-	s.recordUsage(ctx, job.RequestedBy, &doc.ProjectID, entity.PurposeReview, profile, chatRes.Usage, &job.ID)
 	s.publish(doc.ProjectID, events.Event{Type: "review.completed", DocumentID: doc.ID.String(), Rev: doc.Rev, JobID: job.ID.String(), Kind: pl.Group})
 	return map[string]any{"findings": len(candidates), "group": pl.Group}, tin, tout, profileID, pv, nil
 }
@@ -1194,6 +1359,11 @@ func (s *Service) runReview(ctx context.Context, job entity.AIJob) (res any, tin
 // ---------- art prompts ----------
 
 func (s *Service) runArtPrompts(ctx context.Context, job entity.AIJob) (res any, tin, tout int, profileID *uuid.UUID, pv string, err error) {
+	meter := s.newRunMeter(job, entity.PurposeArt)
+	defer func() {
+		tin, tout = meter.totals()
+		meter.flush()
+	}()
 	if job.ProjectID == nil {
 		return nil, 0, 0, nil, "", fmt.Errorf("art_prompt job is missing project_id")
 	}
@@ -1203,6 +1373,7 @@ func (s *Service) runArtPrompts(ctx context.Context, job entity.AIJob) (res any,
 		AssetType string   `json:"asset_type"`
 	}
 	_ = json.Unmarshal(job.Payload, &pl)
+	meter.setProject(projectID)
 	var projectName, projectKind string
 	var rawSettings []byte
 	err = s.pool.QueryRow(ctx, `SELECT name, kind, settings FROM projects WHERE id = $1 AND deleted_at IS NULL`, projectID).
@@ -1233,11 +1404,13 @@ func (s *Service) runArtPrompts(ctx context.Context, job entity.AIJob) (res any,
 	if len(ids) == 0 {
 		return nil, 0, 0, nil, "", fmt.Errorf("art_prompt job has no valid entities")
 	}
-	profile, apiKey, err := s.resolveProfile(ctx, entity.PurposeArt)
+	profile, apiKey, release, err := s.resolveProfileSlot(ctx, entity.PurposeArt)
 	if err != nil {
 		return nil, 0, 0, nil, "", err
 	}
+	defer release()
 	profileID = &profile.ID
+	meter.setProfile(profile)
 	if err = s.checkQuota(ctx, projectID, settings); err != nil {
 		return nil, 0, 0, profileID, "", err
 	}
@@ -1267,36 +1440,42 @@ func (s *Service) runArtPrompts(ctx context.Context, job entity.AIJob) (res any,
 	}
 	maxOut := minInt(profile.Capabilities.MaxOutput, 4096)
 	cards := strings.TrimSpace(entityCards(spec, picked, true))
+	ctxIn := ContextInput{
+		ReserveTokens: EstimateTokens(prompt),
+		MaxContext:    profile.Capabilities.MaxContext, MaxOutput: maxOut,
+		Global:      "项目：" + projectName + "（" + projectKind + "）；画风锚点：" + anchorPrompt,
+		TargetLabel: "待生成提示词的实体卡", Target: cards,
+	}
 	buildCtx := func(target string) (string, error) {
-		return AssembleContext(ContextInput{
-			ReserveTokens: EstimateTokens(prompt),
-			MaxContext:    profile.Capabilities.MaxContext, MaxOutput: maxOut,
-			Global:      "项目：" + projectName + "（" + projectKind + "）；画风锚点：" + anchorPrompt,
-			TargetLabel: "待生成提示词的实体卡", Target: target,
-		})
+		in := ctxIn
+		in.Target = target
+		return AssembleContext(in)
 	}
 	ctxText, aerr := buildCtx(cards)
 	if aerr != nil {
 		if errors.Is(aerr, ErrContextTooLong) {
-			ctxText, aerr = buildCtx(TrimToTokens(cards, 4000, false))
+			trimmed, terr := FitTargetToContext(ctxIn)
+			if terr != nil {
+				aerr = terr
+			} else {
+				ctxText, aerr = buildCtx(trimmed)
+			}
 		}
 		if aerr != nil {
 			err = aerr
 			return nil, 0, 0, profileID, pv, err
 		}
 	}
-	callCtx, cancel := s.chatContext(ctx)
-	chatRes, raw, cerr := CompleteJSON(callCtx, s.provider, ChatRequest{
+	raw, usage, cerr := s.completeJSON(ctx, profile, apiKey, ChatRequest{
 		BaseURL: profile.BaseURL, APIKey: apiKey, Model: profile.Model,
 		Messages:    []Message{{Role: "system", Content: prompt}, {Role: "user", Content: ctxText}},
 		Temperature: 0.4, MaxTokens: maxOut,
-	}, profile.Capabilities, "art_prompts")
-	cancel()
+	}, "art_prompts")
+	meter.add(usage)
 	if cerr != nil {
 		err = cerr
 		return nil, 0, 0, profileID, pv, err
 	}
-	tin, tout = chatRes.Usage.TokensIn, chatRes.Usage.TokensOut
 	var parsed struct {
 		Prompts []struct {
 			EntityID       string         `json:"entity_id"`
@@ -1360,7 +1539,6 @@ func (s *Service) runArtPrompts(ctx context.Context, job entity.AIJob) (res any,
 	if err = tx.Commit(ctx); err != nil {
 		return nil, tin, tout, profileID, pv, err
 	}
-	s.recordUsage(ctx, job.RequestedBy, &projectID, entity.PurposeArt, profile, chatRes.Usage, &job.ID)
 	s.publish(projectID, events.Event{Type: "art_prompts.completed", JobID: job.ID.String()})
 	return map[string]any{"prompts": inserted}, tin, tout, profileID, pv, nil
 }
