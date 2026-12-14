@@ -1,0 +1,30 @@
+{
+  "name": "第一章 雾港来信",
+  "kind": "novel",
+  "text": "潮水在午夜前后退了半尺。林晚站在白鹭酒馆二楼的窗边，看着码头上的渔火一盏盏灭下去。\n她摸了摸口袋里的铜钥匙——三天前顾怀舟塞给她的。",
+  "expected": {
+    "entities": [
+      {
+        "kind": "character",
+        "name": "林晚",
+        "aliases": [
+          "晚晚"
+        ]
+      },
+      {
+        "kind": "location",
+        "name": "白鹭酒馆",
+        "aliases": [
+          "酒馆"
+        ]
+      }
+    ],
+    "facts": [
+      {
+        "entity": "林晚",
+        "type": "state",
+        "content": "持有顾怀舟给的铜钥匙"
+      }
+    ]
+  }
+}

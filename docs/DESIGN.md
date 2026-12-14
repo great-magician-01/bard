@@ -85,31 +85,48 @@ bard/
 ├── DESIGN.md
 ├── Dockerfile
 ├── docker-compose.yml
+├── .dockerignore
 ├── .env.example
 ├── go.mod
 ├── cmd/
 │   ├── server/main.go            # 启动入口
 │   └── bard/main.go              # CLI：migrate、admin reset-password、eval
 ├── internal/
-│   ├── config/                   # 环境变量解析与校验
-│   ├── db/                       # pgxpool、search_path、迁移嵌入
-│   ├── migrations/               # goose SQL
-│   ├── domain/                   # 领域模型、错误类型
-│   ├── store/                    # SQL 数据访问
-│   ├── service/                  # auth、project、document、entity、plot、numeric、review、context
-│   ├── editor/                   # 块 schema 的 Go 侧定义、文本序列化、字数统计
-│   ├── ai/                       # provider 抽象、OpenAI 客户端、prompts/、输出 schema、解析、用量
-│   ├── jobs/                     # 队列与 worker
+│   ├── config/                   # 环境变量解析与校验（支持 .env 文件）
+│   ├── logger/                   # 结构化日志（用户内容不入日志）
+│   ├── db/                       # pgxpool、search_path、schema 校验、goose 迁移入口
+│   ├── migrations/               # goose SQL：00001_accounts … 00004_ai
+│   ├── entity/                   # 领域模型、错误类型、项目类型规格与默认设置
+│   ├── editor/                   # 块解析、语义哈希、文本序列化、字数、sortkey、Aho-Corasick、文档模板
+│   ├── service/
+│   │   ├── auth/                 # 注册审批、会话、argon2id、审计、首启管理员
+│   │   ├── admin/                # 用户、模型档案（AES-GCM）、用途绑定、用量
+│   │   ├── project/              # 项目、文档树、实体/伏笔列表、搜索、剧情图、SSE 事件
+│   │   ├── document/             # 保存协议（版本/409）、快照与恢复、派生块与提及
+│   │   ├── entity/               # 实体 CRUD/确认/合并/归档、出场与台词、伏笔、搜索
+│   │   ├── review/               # 审稿结果指纹、状态、数值规则
+│   │   ├── plot/                 # 剧情图派生、静态校验、PlotView 装配
+│   │   └── numeric/              # 数值表/公式静态校验与求值
+│   ├── ai/                       # provider 抽象、OpenAI 客户端、context/tokens、prompts/、schemas、parse、assist、jobs
+│   ├── jobs/                     # PG 任务队列与 worker
 │   ├── events/                   # 进程内事件总线
-│   └── http/                     # 路由、中间件、handler、SSE、静态资源
+│   ├── handler/                  # auth、admin、system、project、document、entity、ai
+│   ├── httputil/                 # JSON 响应、错误包装、请求解析
+│   ├── middleware/               # 会话、CSRF（X-Requested-With）、管理员、请求体限制
+│   ├── mapper/                   # 实体到 API DTO
+│   ├── app/                      # 服务器装配、首启管理员引导、会话清理
+│   └── api/                      # 路由（/api/v1）与服务器外壳
 └── web/
+    ├── embed.go                  # 默认构建嵌入 web/dist
+    ├── embed_dev.go              # dev 标签下从磁盘读取 web/dist
+    ├── package.json
     └── src/
         ├── api/                  # 请求封装、SSE 客户端、类型
-        ├── stores/               # auth、project、documents、entities、ai
-        ├── editor/               # TipTap 扩展、插件、序列化
-        ├── components/           # 布局、装订器、标签页、各面板、命令面板
-        ├── views/                # 登录、注册、项目列表、工作台、管理后台、设置
-        ├── composables/
+        ├── stores/               # auth、workspace、ui
+        ├── editor/               # TipTap 扩展、EditorPane、NumericEditor
+        ├── lib/                  # blocks、words、drafts、match、typeset、format
+        ├── components/           # 装订器、右面板、命令面板、全局搜索、历史、冲突、AI 助手
+        ├── views/                # 登录/注册、项目列表、工作台、剧情图、实体库、伏笔、数值、美术、管理后台、设置、账号
         ├── router/
         └── styles/
 ```
@@ -825,6 +842,9 @@ CREATE INDEX ai_findings_project_idx ON ai_findings (project_id, status, severit
 | `asset_prompts` | `id` | 美术提示词：关联实体、资产类型、中英文提示词、负面词、参数、状态、成品图路径 |
 | `usage_ledger` | `id` | 每次模型调用的用户、项目、用途、模型、token、估算费用 |
 | `annotations` | `id` | 人工批注：块 ID、偏移、引文、正文、作者、是否解决 |
+| `project_daily` | `(project_id, day)` | 每个项目每日净增字数，驱动“今日字数 / 每日目标” |
+
+> v1 实现补充：`document_blocks` 额外保存 `speaker_name`（说话人尚未登记为实体时也保留原文）；`entity_relations` 额外记录 `document_id / block_id / quote` 用于关系回溯；`entities.source` 允许 `user / ai`，`status` 为 `pending / active / merged / archived`。
 
 ### 7.4 索引与检索
 
@@ -855,6 +875,7 @@ CREATE INDEX ai_findings_project_idx ON ai_findings (project_id, status, severit
 | GET/POST | `/admin/model-profiles` | 模型档案列表与新建 |
 | PATCH/DELETE | `/admin/model-profiles/:id` | 修改与删除 |
 | PUT | `/admin/ai-bindings` | 用途绑定 |
+| GET | `/admin/usage` | 按月用量汇总（总计、按项目、按用途） |
 
 ### 8.2 项目与实体
 
@@ -876,6 +897,9 @@ CREATE INDEX ai_findings_project_idx ON ai_findings (project_id, status, severit
 | GET | `/projects/:id/plot` | 剧情图：节点、派生边、校验结果 |
 | POST | `/projects/:id/plot/validate` | 重跑静态校验 |
 | GET | `/projects/:id/usage` | token 用量 |
+| GET | `/projects/:id/asset-prompts` | 美术提示词列表 |
+| POST | `/projects/:id/uploads` | 上传图片（仅图片类型、限制大小） |
+| GET | `/uploads/:project_id/:name` | 读取已上传图片（带 nosniff） |
 
 ### 8.3 文档
 
@@ -894,6 +918,9 @@ CREATE INDEX ai_findings_project_idx ON ai_findings (project_id, status, severit
 | POST | `/documents/:id/analyze` | 手动触发抽取 |
 | GET | `/documents/:id/findings` | 审稿结果 |
 | PATCH | `/findings/:id` | 处理审稿结果 |
+| POST | `/documents/:id/untrash` | 从回收站恢复 |
+| GET | `/documents/:id/suggestions` | 行内 AI 建议列表 |
+| PATCH | `/suggestions/:id` | 接受或拒绝行内建议 |
 
 **保存协议**：
 
@@ -918,6 +945,8 @@ PUT /documents/:id
 | POST | `/ai/art-prompts` | 批量生成美术提示词，返回任务 ID |
 | GET | `/jobs/:id` | 任务状态（轮询兜底） |
 | POST | `/jobs/:id/cancel` | 取消任务 |
+| PATCH | `/asset-prompts/:id` | 修改美术提示词（状态、提示词、成品图） |
+| DELETE | `/asset-prompts/:id` | 删除美术提示词 |
 | GET | `/health` | 健康检查 |
 
 SSE 每 15 秒发一次注释行保活。事件格式：`{"type": "analysis.completed", "document_id": "...", "rev": 13}`。
@@ -943,6 +972,7 @@ SSE 每 15 秒发一次注释行保活。事件格式：`{"type": "analysis.comp
 | 变量 | 说明 |
 |---|---|
 | `TZ` | 容器时区，`Asia/Shanghai` |
+| `APP_HOST` | 监听地址，默认 `127.0.0.1`；Docker 镜像内默认 `0.0.0.0` |
 | `APP_PORT` | 监听端口，默认 16892 |
 | `APP_ENV` | `dev` / `prod` |
 | `DB_HOST` `DB_PORT` `DB_NAME` `DB_USER` `DB_PASSWORD` `DB_SSLMODE` | 外部 PG 的连接信息 |
@@ -951,7 +981,9 @@ SSE 每 15 秒发一次注释行保活。事件格式：`{"type": "analysis.comp
 | `APP_SECRET` | 32 字节 base64，用于加密模型密钥 |
 | `SESSION_TTL` | 会话有效期 |
 | `COOKIE_SECURE` | HTTPS 反代下设为 true |
+| `TRUSTED_PROXIES` | 受信任反代 IP/CIDR，逗号分隔 |
 | `UPLOAD_DIR` `LOG_DIR` `LOG_LEVEL` | 上传目录、日志目录、日志级别 |
+| `WEB_DIST` | 仅 `-tags dev` 本地构建：从磁盘读取前端产物的目录，默认 `web/dist` |
 | `AI_WORKERS` | worker 数，默认 2 |
 | `AI_DEBOUNCE` | 抽取防抖秒数，默认 20 |
 | `AI_MAX_ATTEMPTS` | 任务最大重试次数，默认 3 |
@@ -1052,3 +1084,13 @@ SSE 每 15 秒发一次注释行保活。事件格式：`{"type": "analysis.comp
 | 场景节点 | 剧情图上的节点，对应一个场景文档 |
 | 模型档案 | 一组 OpenAI 兼容接口的连接配置和模型名 |
 | 派生索引 | 保存时由正文重建的块索引和实体提及，不调 AI |
+
+## 13. v1 实现回写
+
+- 前端：Vue 3 + TipTap v3（块节点均为自定义 DOM NodeView）、Vue Flow + dagre（剧情图自动布局与拖拽连线）、Pinia（auth / workspace / ui）、Tailwind v4 + 设计令牌样式；不引入 Vue Flow 的 background/controls/minimap 子包。
+- 本地草稿恢复：编辑后 150ms 把纯 JSON 写入 IndexedDB；自动保存 800ms PUT。重开文档时若草稿与服务端版本不同则恢复草稿并提示“已恢复本地草稿”，基准版本落后时进入三栏冲突弹窗（我的版本 / 对方版本 / 合并结果）。
+- 数值设定使用独立的结构化表格编辑器（`NumericEditor`），支持数字列与公式列（`＋公式列`），保存后由后端 `service/numeric` 解析校验并回显审稿结果。
+- 剧情图节点通过左右 Handle 拖拽连线；`@connect` 会在来源场景末尾追加一个指向目标场景的出口选项并保存，若遇到 409 会提示可能被其他会话修改。
+- 自动分析在未配置模型档案或调用失败时，任务按重试策略失败并向 SSE 推送失败事件，文档标记 `analysis_state = failed`，不影响保存与输入。
+- 行内 AI（`/ai/assist`）以 SSE 流式返回并落库到 `ai_suggestions`，前端预览后由用户接受或拒绝，不自动改稿。
+- `bard eval extract [cases-dir] [--profile 档案名]` 读取目录下 `.json` 样例（格式见 `internal/ai/testdata/extract/README.md`，内置一条示例），用抽取提示词逐条调用模型，输出每条与合计的实体/事实命中率、漏报实体、多余实体、漏报事实与 token 消耗；不指定档案时使用 `extract` 用途绑定（或最早启用档案）。

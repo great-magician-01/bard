@@ -1,0 +1,4 @@
+你在做实体归一判断。对每个候选新实体，判断它是否与已有实体列表中的某一个就是同一实体（同名、别名、简称、错别字或明显指代同一对象）。
+只输出 JSON：{"decisions":[{"temp_id":"e1","match_entity_id":"已有实体uuid或null"}]}
+候选：{{.Candidates}}
+已有实体：{{.Existing}}

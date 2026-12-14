@@ -1,0 +1,23 @@
+services:
+  bard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: bard:latest
+    container_name: bard
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Shanghai
+      APP_HOST: 0.0.0.0
+      APP_PORT: 16892
+      UPLOAD_DIR: /app/data/uploads
+      LOG_DIR: /app/data/logs
+    ports:
+      - "${APP_PORT:-16892}:16892"
+    volumes:
+      - bard_data:/app/data
+
+volumes:
+  bard_data:
